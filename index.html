@@ -23,6 +23,34 @@
   <!-- PDF.js 3.11.174 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
+    /* Lock the document to the visible (dynamic) viewport.
+       Prevents Android/iPad Chrome URL-bar sizing (100vh > visible area) and
+       scrollIntoView()/focus from scrolling the page and pushing the app
+       header/PDF toolbar off-screen. Only the inner panels scroll. */
+    html, body {
+      height: 100%;
+      height: 100dvh;
+      margin: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    /* Deterministic panel visibility for the split-screen workspace.
+       Desktop/tablet landscape (>=1024px): both panels visible.
+       Portrait/narrow (<1024px): one panel at a time via workspace[data-mobile-tab]. */
+    @media (min-width: 1024px) {
+      #examWorkspace #pdfPanel,
+      #examWorkspace #omrPanel { display: flex; }
+    }
+    @media (max-width: 1023.98px) {
+      /* Single-panel mobile layout: always full width, even if the desktop resizer
+         left an inline width on #pdfPanel before rotation. */
+      #examWorkspace #pdfPanel,
+      #examWorkspace #omrPanel { width: 100% !important; min-width: 0; }
+      #examWorkspace[data-mobile-tab="pdf"] #pdfPanel { display: flex; }
+      #examWorkspace[data-mobile-tab="pdf"] #omrPanel { display: none; }
+      #examWorkspace[data-mobile-tab="omr"] #pdfPanel { display: none; }
+      #examWorkspace[data-mobile-tab="omr"] #omrPanel { display: flex; }
+    }
     /* Custom subtle scrollbars */
     ::-webkit-scrollbar {
       width: 8px;
@@ -80,10 +108,10 @@
     }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased h-screen overflow-hidden flex flex-col">
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased h-full overflow-hidden flex flex-col">
 
   <!-- ==================== TOP HEADER BAR ==================== -->
-  <header id="appHeader" class="h-14 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+  <header id="appHeader" class="h-14 shrink-0 relative z-30 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2">
     <!-- Left: Brand & File Info -->
     <div class="flex items-center gap-2.5 min-w-0">
       <div class="flex items-center gap-2 shrink-0 cursor-pointer" onclick="confirmReturnHome()">
@@ -150,7 +178,7 @@
   <input type="file" id="answerPdfInput" accept="application/pdf" class="hidden" />
 
   <!-- ==================== LANDING / UPLOAD SCREEN ==================== -->
-  <main id="landingScreen" class="flex-1 overflow-y-auto flex items-center justify-center p-4 sm:p-8">
+  <main id="landingScreen" class="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-4 sm:p-8">
     <div class="w-full max-w-2xl mx-auto">
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold mb-4 border border-indigo-100 dark:border-indigo-900">
@@ -221,9 +249,9 @@
   </main>
 
   <!-- ==================== SPLIT-SCREEN CBT WORKSPACE ==================== -->
-  <main id="examWorkspace" class="hidden flex-1 overflow-hidden flex flex-col lg:flex-row relative">
+  <main id="examWorkspace" data-mobile-tab="pdf" class="hidden flex-1 min-h-0 overflow-hidden flex flex-col lg:flex-row relative">
     <!-- Mobile View Switcher (visible < lg) -->
-    <div class="lg:hidden flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+    <div id="mobileTabBar" class="lg:hidden flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
       <button id="mobileTabPdf" onclick="switchMobileTab('pdf')" class="flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400">
         📄 시험지 보기
       </button>
@@ -233,9 +261,9 @@
     </div>
 
     <!-- LEFT PANEL: PDF VIEWER -->
-    <section id="pdfPanel" class="flex-1 lg:flex lg:flex-none lg:w-[64%] h-full flex flex-col bg-slate-200/70 dark:bg-slate-950 overflow-hidden relative">
+    <section id="pdfPanel" class="flex-1 lg:flex lg:flex-none lg:w-[64%] h-full min-h-0 flex flex-col bg-slate-200/70 dark:bg-slate-950 overflow-hidden relative">
       <!-- Sticky PDF Toolbar -->
-      <div class="h-11 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 z-10">
+      <div class="h-11 shrink-0 relative z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <button onclick="changeZoom(-0.15)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition" title="축소">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>
@@ -264,7 +292,7 @@
       </div>
 
       <!-- Scrollable PDF Pages Container -->
-      <div id="pdfScrollContainer" class="flex-1 overflow-auto p-3 sm:p-5 flex flex-col gap-4">
+      <div id="pdfScrollContainer" class="flex-1 min-h-0 overflow-auto p-3 sm:p-5 flex flex-col gap-4">
         <!-- Rendered PDF canvases will be injected here -->
       </div>
     </section>
@@ -275,7 +303,7 @@
     </div>
 
     <!-- RIGHT PANEL: INTERACTIVE OMR CARD -->
-    <aside id="omrPanel" class="hidden lg:flex flex-1 h-full flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 overflow-hidden min-w-[300px]">
+    <aside id="omrPanel" class="lg:flex flex-1 h-full min-h-0 flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 overflow-hidden min-w-[300px]">
       <!-- Post-Grading Compact Score Banner -->
       <div id="omrScoreBanner" class="hidden shrink-0 px-4 py-3 bg-indigo-50/90 dark:bg-indigo-950/50 border-b border-indigo-100 dark:border-indigo-900/60 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5">
@@ -322,7 +350,7 @@
       </div>
 
       <!-- OMR Rows List -->
-      <div id="omrListContainer" class="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+      <div id="omrListContainer" class="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-1">
         <!-- OMR rows injected dynamically -->
       </div>
     </aside>
@@ -488,6 +516,18 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: RESTORE AUTOSAVED EXAM ==================== -->
+  <div id="restoreModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-slate-800 p-5">
+      <h3 class="font-bold text-base text-slate-900 dark:text-white mb-2">💾 이전에 풀던 기록이 있어요</h3>
+      <p id="restoreMessage" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-5"></p>
+      <div class="flex justify-end gap-2">
+        <button id="restoreFreshBtn" onclick="discardAutosaveAndStartFresh()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">새로 시작</button>
+        <button id="restoreContinueBtn" onclick="restoreAutosavedExam()" class="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition">이어 풀기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: SCORE REPORT ==================== -->
   <div id="scoreModal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -576,6 +616,10 @@
       elapsedSeconds: 0,
       timerRunning: false,
       timerInterval: null,
+
+      // Local autosave (localStorage, per PDF file — nothing leaves the browser)
+      autosaveKey: null,
+      autosaveSuspended: false, // true while the restore prompt is open / before the decision
     };
 
     const CIRCLED_MAP = { '①': 1, '②': 2, '③': 3, '④': 4, '⑤': 5 };
@@ -604,6 +648,25 @@
       // Track scroll position in PDF viewer to update current page input
       const scrollContainer = document.getElementById('pdfScrollContainer');
       scrollContainer.addEventListener('scroll', updateCurrentPageOnScroll, { passive: true });
+
+      // Keep the app pinned to the visible viewport: if the document itself ever
+      // scrolls (mobile URL bar, focus, etc.), snap it back immediately.
+      window.addEventListener('scroll', () => {
+        if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0 || document.body.scrollTop !== 0) {
+          window.scrollTo(0, 0);
+        }
+      }, { passive: true });
+
+      // Re-apply the responsive panel layout on rotation / resize
+      window.addEventListener('resize', applyResponsiveLayout);
+      window.addEventListener('orientationchange', () => setTimeout(applyResponsiveLayout, 120));
+      applyResponsiveLayout();
+
+      // Save the latest state when the tab is hidden or closed
+      window.addEventListener('pagehide', () => writeAutosave());
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') writeAutosave();
+      });
     });
 
     // ==================== THEME MANAGEMENT ====================
@@ -748,6 +811,134 @@
       updatePdfPanCursor();
     }
 
+    // ==================== LOCAL AUTOSAVE (localStorage · server transfer 0) ====================
+    function makeAutosaveKey(file) {
+      return `pdf-cbt-autosave:${file.name}:${file.size}`;
+    }
+
+    function readAutosave(key) {
+      if (!key) return null;
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        return data && typeof data === 'object' ? data : null;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function writeAutosave() {
+      if (!state.autosaveKey || state.autosaveSuspended || !state.pdfDoc) return;
+      const record = {
+        version: 1,
+        userAnswers: state.userAnswers,
+        flaggedQuestions: Array.from(state.flagged),
+        timerSeconds: state.timerSeconds,
+        elapsedSeconds: state.elapsedSeconds,
+        timerMode: state.timerMode,
+        timerRunning: state.timerRunning,
+        totalQuestions: state.totalQuestions,
+        choiceCount: state.choiceCount,
+        subjects: state.subjects,
+        passScoreRule: state.passScoreRule,
+        failScoreRule: state.failScoreRule,
+        updatedAt: Date.now(),
+      };
+      try {
+        localStorage.setItem(state.autosaveKey, JSON.stringify(record));
+      } catch (err) {
+        // Storage unavailable or quota exceeded — silently skip.
+      }
+    }
+
+    function clearAutosave(key) {
+      const k = key || state.autosaveKey;
+      if (!k) return;
+      try { localStorage.removeItem(k); } catch (err) { /* ignore */ }
+    }
+
+    function countMarkedAnswers(answers) {
+      return answers && typeof answers === 'object' ? Object.keys(answers).length : 0;
+    }
+
+    function promptRestoreIfAvailable(saved) {
+      state.autosaveSuspended = true;
+      const marked = countMarkedAnswers(saved.userAnswers);
+      const flagged = Array.isArray(saved.flaggedQuestions) ? saved.flaggedQuestions.length : 0;
+      const when = saved.updatedAt ? new Date(saved.updatedAt) : null;
+      const whenText = when && !isNaN(when.getTime())
+        ? `${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+        : '';
+      const parts = [`${marked}문항 마킹`];
+      if (flagged > 0) parts.push(`★ ${flagged}개`);
+      if (whenText) parts.push(whenText);
+      document.getElementById('restoreMessage').textContent =
+        `이 PDF에 저장된 기록이 있어요 (${parts.join(' · ')}). 이어서 풀까요?`;
+      document.getElementById('restoreModal').classList.remove('hidden');
+    }
+
+    function restoreAutosavedExam() {
+      const saved = readAutosave(state.autosaveKey);
+      document.getElementById('restoreModal').classList.add('hidden');
+      if (!saved) {
+        state.autosaveSuspended = false;
+        resetTimer(true);
+        return;
+      }
+
+      // Answers & flags
+      state.userAnswers = {};
+      if (saved.userAnswers && typeof saved.userAnswers === 'object') {
+        Object.entries(saved.userAnswers).forEach(([q, a]) => {
+          const qn = parseInt(q, 10), an = parseInt(a, 10);
+          if (qn >= 1 && qn <= 200 && an >= 1 && an <= 5) state.userAnswers[qn] = an;
+        });
+      }
+      state.flagged = new Set(
+        Array.isArray(saved.flaggedQuestions) ? saved.flaggedQuestions.filter(n => Number.isInteger(n)) : []
+      );
+
+      // Settings (question count / choices / subject split / pass-fail rules)
+      if (Number.isInteger(saved.totalQuestions) && saved.totalQuestions >= 1 && saved.totalQuestions <= 200) {
+        state.totalQuestions = saved.totalQuestions;
+      }
+      if (saved.choiceCount === 4 || saved.choiceCount === 5) state.choiceCount = saved.choiceCount;
+      if (Array.isArray(saved.subjects) && saved.subjects.length > 0 &&
+          saved.subjects.every(s => s && Number.isInteger(s.start) && Number.isInteger(s.end))) {
+        state.subjects = saved.subjects;
+      }
+      state.passScoreRule = (typeof saved.passScoreRule === 'number') ? saved.passScoreRule : null;
+      state.failScoreRule = (typeof saved.failScoreRule === 'number') ? saved.failScoreRule : null;
+      state.certPassRule = state.passScoreRule !== null;
+
+      // Timer
+      state.timerMode = saved.timerMode === 'stopwatch' ? 'stopwatch' : 'countdown';
+      document.getElementById('timerModeBtn').textContent = state.timerMode === 'countdown' ? '남은시간' : '경과시간';
+      if (typeof saved.timerSeconds === 'number') state.timerSeconds = Math.max(0, saved.timerSeconds);
+      if (typeof saved.elapsedSeconds === 'number') state.elapsedSeconds = Math.max(0, saved.elapsedSeconds);
+      pauseTimer();
+      updateTimerDisplay();
+
+      renderSubjectTabs();
+      renderOmrList();
+      updateAnswerStatusBadge();
+      updatePostGradeUI();
+
+      state.autosaveSuspended = false;
+      if (saved.timerRunning !== false) startTimer();
+      writeAutosave();
+      showToast(`💾 이전 기록을 불러왔어요 (${countMarkedAnswers(state.userAnswers)}문항 마킹)`, 'success');
+    }
+
+    function discardAutosaveAndStartFresh() {
+      document.getElementById('restoreModal').classList.add('hidden');
+      state.autosaveSuspended = true; // suppress saves during the reset
+      resetTimer(true);
+      state.autosaveSuspended = false;
+      clearAutosave(); // delete the old saved record; fresh answers save again from zero
+    }
+
     // ==================== PDF LOADING & ANSWER EXTRACTION ====================
     async function loadExamPdf(file) {
       showLoading('PDF 불러오는 중...', '답지 페이지와 정답을 자동으로 분석하고 있습니다.');
@@ -766,6 +957,11 @@
         state.flagged = new Set();
         state.isGraded = false;
         state.omrFilter = 'all';
+
+        // Local autosave: identify this PDF by name + size (no PDF bytes stored).
+        // Suspended until the restore prompt is resolved so nothing overwrites the saved record.
+        state.autosaveKey = makeAutosaveKey(file);
+        state.autosaveSuspended = true;
 
         // Scan all pages for answer sheets
         await scanPdfForAnswers(pdf);
@@ -790,12 +986,22 @@
         updatePostGradeUI();
         renderSubjectTabs();
         renderOmrList();
-        resetTimer(true);
+        resetTimer(false); // started right below, once any restore decision is made
 
         // Render PDF pages (excluding hidden answer pages)
         await fitPdfWidth();
 
         hideLoading();
+
+        // Offer to continue if this PDF already has a saved record with marked answers
+        const savedRecord = readAutosave(state.autosaveKey);
+        if (savedRecord && countMarkedAnswers(savedRecord.userAnswers) > 0) {
+          promptRestoreIfAvailable(savedRecord);
+        } else {
+          if (savedRecord) clearAutosave(state.autosaveKey); // stale record without answers
+          state.autosaveSuspended = false;
+          resetTimer(true);
+        }
 
         const keyCount = Object.keys(state.answerKey).length;
         if (keyCount > 0) {
@@ -1183,7 +1389,9 @@
       const container = document.getElementById('pdfScrollContainer');
       const target = container.querySelector(`[data-visible-index="${idx}"]`);
       if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // Scroll only the PDF container (never the document/window).
+        const delta = target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        container.scrollTo({ top: container.scrollTop + delta, behavior: 'smooth' });
       }
     }
 
@@ -1227,8 +1435,13 @@
         btn.textContent = `${subj.name} (${subj.start}~${subj.end})`;
         btn.onclick = () => {
           if (state.omrFilter !== 'all') setOmrFilter('all');
+          const list = document.getElementById('omrListContainer');
           const row = document.getElementById(`omr-row-${subj.start}`);
-          if (row) row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (row && list) {
+            // Scroll only the OMR list (never the document/window).
+            const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+            list.scrollTo({ top: list.scrollTop + delta, behavior: 'smooth' });
+          }
         };
         container.appendChild(btn);
       });
@@ -1379,12 +1592,14 @@
         state.userAnswers[q] = choice;
       }
       renderOmrList();
+      writeAutosave();
     }
 
     function toggleFlag(q) {
       if (state.flagged.has(q)) state.flagged.delete(q);
       else state.flagged.add(q);
       renderOmrList();
+      writeAutosave();
     }
 
     function updateOmrProgress() {
@@ -1580,6 +1795,7 @@
       setOmrFilter('unanswered');
       renderVisiblePdfPages();
       startTimer();
+      writeAutosave();
       showToast(`틀린 ${cleared}문항을 초기화했습니다. 다시 풀어보세요!`, 'info');
     }
 
@@ -1593,7 +1809,10 @@
       updatePostGradeUI();
       setOmrFilter('all');
       renderVisiblePdfPages();
+      state.autosaveSuspended = true; // suppress saves during the reset
       resetTimer(true);
+      state.autosaveSuspended = false;
+      clearAutosave(); // "처음부터 다시 풀기" wipes the saved record too
       showToast('처음부터 다시 풀기를 시작합니다.', 'info');
     }
 
@@ -1643,6 +1862,7 @@
           }
         }
         updateTimerDisplay();
+        if (state.elapsedSeconds % 5 === 0) writeAutosave();
       }, 1000);
     }
 
@@ -1651,6 +1871,7 @@
       clearInterval(state.timerInterval);
       document.getElementById('timerIconPause').classList.add('hidden');
       document.getElementById('timerIconPlay').classList.remove('hidden');
+      writeAutosave();
     }
 
     function toggleTimer() {
@@ -1766,31 +1987,41 @@
       renderSubjectTabs();
       renderOmrList();
       if (state.isGraded) populateScoreReport();
+      writeAutosave();
       closeModal('settingsModal');
       showToast('설정이 적용되었습니다.', 'success');
     }
 
-    // ==================== MOBILE TAB SWITCHER ====================
-    function switchMobileTab(tab) {
-      if (window.innerWidth >= 1024) return;
-      const pdfPanel = document.getElementById('pdfPanel');
-      const omrPanel = document.getElementById('omrPanel');
+    // ==================== MOBILE TAB SWITCHER (RESPONSIVE LAYOUT) ====================
+    // Panel visibility is driven by #examWorkspace[data-mobile-tab] + CSS media queries
+    // (see <style>), so rotating landscape <-> portrait always restores cleanly.
+    function applyResponsiveLayout() {
+      const workspace = document.getElementById('examWorkspace');
+      if (!workspace) return;
+      const tab = workspace.dataset.mobileTab === 'omr' ? 'omr' : 'pdf';
+      workspace.dataset.mobileTab = tab;
+      updateMobileTabButtons(tab);
+      updatePdfPanCursor();
+    }
+
+    function updateMobileTabButtons(tab) {
       const tabPdf = document.getElementById('mobileTabPdf');
       const tabOmr = document.getElementById('mobileTabOmr');
+      if (!tabPdf || !tabOmr) return;
+      const activeCls = 'flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400';
+      const idleCls = 'flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent';
+      tabPdf.className = tab === 'pdf' ? activeCls : idleCls;
+      tabOmr.className = tab === 'omr' ? activeCls : idleCls;
+    }
 
-      if (tab === 'pdf') {
-        pdfPanel.classList.remove('hidden');
-        omrPanel.classList.add('hidden');
-        updatePdfPanCursor();
-        tabPdf.className = 'flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400';
-        tabOmr.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent';
-      } else {
-        pdfPanel.classList.add('hidden');
-        omrPanel.classList.remove('hidden');
-        omrPanel.classList.add('flex');
-        tabOmr.className = 'flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400';
-        tabPdf.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent';
-      }
+    function switchMobileTab(tab) {
+      const workspace = document.getElementById('examWorkspace');
+      if (!workspace) return;
+      const next = tab === 'omr' ? 'omr' : 'pdf';
+      workspace.dataset.mobileTab = next;
+      updateMobileTabButtons(next);
+      window.scrollTo(0, 0);
+      updatePdfPanCursor();
     }
 
     // ==================== UTILITIES & MODALS ====================
@@ -1805,6 +2036,9 @@
         '현재 진행 중인 시험 화면을 닫고 처음 화면으로 돌아갈까요?',
         () => {
           pauseTimer();
+          clearAutosave();
+          state.autosaveKey = null;
+          state.autosaveSuspended = true;
           state.pdfDoc = null;
           document.getElementById('examWorkspace').classList.add('hidden');
           document.getElementById('landingScreen').classList.remove('hidden');
