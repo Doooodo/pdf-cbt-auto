@@ -318,6 +318,16 @@
         </button>
       </div>
 
+      <!-- Retry Mode Compact Banner (wrong-only retry in progress; original attempt kept for recovery) -->
+      <div id="retryBanner" class="hidden shrink-0 px-4 py-2.5 bg-amber-50/90 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900/60 flex items-center justify-between gap-2">
+        <div class="text-xs font-semibold text-amber-800 dark:text-amber-200 leading-snug min-w-0 truncate">
+          <span class="font-bold">🔥 재도전 중</span><span id="retryBannerScoreText" class="font-medium text-amber-700 dark:text-amber-300"> · 원본 0점(0/0)</span>
+        </div>
+        <button onclick="restorePreviousAttempt()" class="shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-amber-900/60 text-amber-800 dark:text-amber-100 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900 transition">
+          ↩️ 원본으로 복구
+        </button>
+      </div>
+
       <!-- OMR Header & Progress -->
       <div class="shrink-0 px-4 pt-3 pb-2.5 border-b border-slate-100 dark:border-slate-800">
         <div class="flex items-center justify-between mb-2">
@@ -607,6 +617,8 @@
       userAnswers: {},     // { 1: 2, 2: 3, ... }
       flagged: new Set(),  // Set of question numbers
       isGraded: false,
+      retryMode: false,          // true while re-doing wrong questions (not yet re-graded)
+      previousAttempt: null,     // snapshot of the last graded attempt, kept while retrying for one-tap recovery
       omrFilter: 'all',    // 'all' | 'unanswered' | 'flagged' | 'wrong'
 
       // Timer
@@ -843,6 +855,10 @@
         subjects: state.subjects,
         passScoreRule: state.passScoreRule,
         failScoreRule: state.failScoreRule,
+        // Retry-safe grading state (optional — legacy saves simply lack these keys)
+        isGraded: state.isGraded,
+        retryMode: state.retryMode,
+        previousAttempt: state.previousAttempt,
         updatedAt: Date.now(),
       };
       try {
@@ -862,6 +878,25 @@
       return answers && typeof answers === 'object' ? Object.keys(answers).length : 0;
     }
 
+    function normalizeAttemptSnapshot(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      if (!raw.userAnswers || typeof raw.userAnswers !== 'object') return null;
+      const answers = {};
+      Object.entries(raw.userAnswers).forEach(([q, a]) => {
+        const qn = parseInt(q, 10), an = parseInt(a, 10);
+        if (qn >= 1 && qn <= 200 && an >= 1 && an <= 5) answers[qn] = an;
+      });
+      return {
+        userAnswers: answers,
+        isGraded: true,
+        score: Number.isFinite(raw.score) ? raw.score : 0,
+        correctCount: Number.isFinite(raw.correctCount) ? raw.correctCount : 0,
+        gradableCount: Number.isFinite(raw.gradableCount) ? raw.gradableCount : 0,
+        elapsedSeconds: Number.isFinite(raw.elapsedSeconds) ? Math.max(0, raw.elapsedSeconds) : 0,
+        savedAt: Number.isFinite(raw.savedAt) ? raw.savedAt : Date.now(),
+      };
+    }
+
     function promptRestoreIfAvailable(saved) {
       state.autosaveSuspended = true;
       const marked = countMarkedAnswers(saved.userAnswers);
@@ -871,6 +906,8 @@
         ? `${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
         : '';
       const parts = [`${marked}문항 마킹`];
+      if (saved.retryMode === true) parts.push('재도전 중');
+      else if (saved.isGraded === true) parts.push('채점 완료');
       if (flagged > 0) parts.push(`★ ${flagged}개`);
       if (whenText) parts.push(whenText);
       document.getElementById('restoreMessage').textContent =
@@ -899,6 +936,12 @@
         Array.isArray(saved.flaggedQuestions) ? saved.flaggedQuestions.filter(n => Number.isInteger(n)) : []
       );
 
+      // Retry-safe grading state (optional fields — legacy records omit them)
+      state.previousAttempt = normalizeAttemptSnapshot(saved.previousAttempt);
+      state.retryMode = saved.retryMode === true && !!state.previousAttempt;
+      state.isGraded = saved.isGraded === true && !state.retryMode;
+      state.showAnswerPages = false;
+
       // Settings (question count / choices / subject split / pass-fail rules)
       if (Number.isInteger(saved.totalQuestions) && saved.totalQuestions >= 1 && saved.totalQuestions <= 200) {
         state.totalQuestions = saved.totalQuestions;
@@ -923,17 +966,22 @@
       renderSubjectTabs();
       renderOmrList();
       updateAnswerStatusBadge();
+      if (state.isGraded) populateScoreReport();
       updatePostGradeUI();
 
       state.autosaveSuspended = false;
       if (saved.timerRunning !== false) startTimer();
       writeAutosave();
-      showToast(`💾 이전 기록을 불러왔어요 (${countMarkedAnswers(state.userAnswers)}문항 마킹)`, 'success');
+      const restoredState = state.isGraded ? ' · 채점 완료' : (state.retryMode ? ' · 재도전 중' : '');
+      showToast(`💾 이전 기록을 불러왔어요 (${countMarkedAnswers(state.userAnswers)}문항 마킹${restoredState})`, 'success');
     }
 
     function discardAutosaveAndStartFresh() {
       document.getElementById('restoreModal').classList.add('hidden');
       state.autosaveSuspended = true; // suppress saves during the reset
+      state.previousAttempt = null;
+      state.retryMode = false;
+      state.isGraded = false;
       resetTimer(true);
       state.autosaveSuspended = false;
       clearAutosave(); // delete the old saved record; fresh answers save again from zero
@@ -956,6 +1004,8 @@
         state.userAnswers = {};
         state.flagged = new Set();
         state.isGraded = false;
+        state.retryMode = false;
+        state.previousAttempt = null;
         state.omrFilter = 'all';
 
         // Local autosave: identify this PDF by name + size (no PDF bytes stored).
@@ -993,9 +1043,15 @@
 
         hideLoading();
 
-        // Offer to continue if this PDF already has a saved record with marked answers
+        // Offer to continue if this PDF already has a saved record with progress
+        // (marked answers, a graded result, or a kept previous attempt while retrying)
         const savedRecord = readAutosave(state.autosaveKey);
-        if (savedRecord && countMarkedAnswers(savedRecord.userAnswers) > 0) {
+        const hasSavedProgress = !!savedRecord && (
+          countMarkedAnswers(savedRecord.userAnswers) > 0 ||
+          savedRecord.isGraded === true ||
+          !!savedRecord.previousAttempt
+        );
+        if (hasSavedProgress) {
           promptRestoreIfAvailable(savedRecord);
         } else {
           if (savedRecord) clearAutosave(state.autosaveKey); // stale record without answers
@@ -1640,11 +1696,41 @@
       }
     }
 
+    function computeGradeSummary(answers = state.userAnswers) {
+      let correctCount = 0;
+      let gradableCount = 0;
+      state.subjects.forEach((subj) => {
+        for (let q = subj.start; q <= Math.min(subj.end, state.totalQuestions); q++) {
+          if (state.answerKey[q] !== undefined) {
+            gradableCount++;
+            if (answers[q] === state.answerKey[q]) correctCount++;
+          }
+        }
+      });
+      const score = gradableCount > 0 ? Math.round((correctCount / gradableCount) * 100) : 0;
+      return { score, correctCount, gradableCount };
+    }
+
+    function buildAttemptSnapshot() {
+      const summary = computeGradeSummary(state.userAnswers);
+      return {
+        userAnswers: { ...state.userAnswers },
+        isGraded: true,
+        score: summary.score,
+        correctCount: summary.correctCount,
+        gradableCount: summary.gradableCount,
+        elapsedSeconds: state.elapsedSeconds,
+        savedAt: Date.now(),
+      };
+    }
+
     function executeGrading() {
       state.isGraded = true;
+      state.retryMode = false;
       pauseTimer();
       updatePostGradeUI();
-      renderOmrList();
+      // Show the whole graded card (not only blank rows left from retry's 미풀이 filter)
+      setOmrFilter(state.omrFilter === 'unanswered' ? 'all' : state.omrFilter);
       populateScoreReport();
       openScoreModal();
     }
@@ -1653,20 +1739,33 @@
       const submitBtn = document.getElementById('submitExamBtn');
       const filterWrong = document.getElementById('filterWrong');
       const banner = document.getElementById('omrScoreBanner');
+      const retryBanner = document.getElementById('retryBanner');
       const toggleAnsBtn = document.getElementById('toggleAnswerPagesBtn');
 
       if (state.isGraded) {
         submitBtn.innerHTML = '<span>📊 성적표</span>';
         filterWrong.classList.remove('hidden');
         banner.classList.remove('hidden');
+        retryBanner.classList.add('hidden');
         if (state.hiddenAnswerPages.size > 0) {
           toggleAnsBtn.classList.remove('hidden');
           toggleAnsBtn.textContent = state.showAnswerPages ? '🔒 답지 숨기기' : '🔓 답지 페이지 보기';
+        } else {
+          toggleAnsBtn.classList.add('hidden');
         }
+      } else if (state.retryMode && state.previousAttempt) {
+        submitBtn.innerHTML = '<span>재채점</span>';
+        filterWrong.classList.add('hidden');
+        banner.classList.add('hidden');
+        retryBanner.classList.remove('hidden');
+        document.getElementById('retryBannerScoreText').textContent =
+          ` · 원본 ${state.previousAttempt.score}점(${state.previousAttempt.correctCount}/${state.previousAttempt.gradableCount})`;
+        toggleAnsBtn.classList.add('hidden');
       } else {
         submitBtn.innerHTML = '<span>채점하기</span>';
         filterWrong.classList.add('hidden');
         banner.classList.add('hidden');
+        retryBanner.classList.add('hidden');
         toggleAnsBtn.classList.add('hidden');
       }
     }
@@ -1776,18 +1875,36 @@
     }
 
     function retryWrongQuestions() {
-      let cleared = 0;
+      if (!state.isGraded) return;
+      const wrongQuestions = [];
       for (let q = 1; q <= state.totalQuestions; q++) {
         if (state.answerKey[q] !== undefined && state.userAnswers[q] !== state.answerKey[q]) {
-          delete state.userAnswers[q];
-          cleared++;
+          wrongQuestions.push(q);
         }
       }
-      if (cleared === 0) {
+      if (wrongQuestions.length === 0) {
         showToast('틀린 문제가 없습니다! 완벽해요 🎉', 'success');
         return;
       }
+      // Never clear answers before the user confirms — the graded view stays intact on cancel.
+      const summary = computeGradeSummary(state.userAnswers);
+      openConfirmModal(
+        '틀린 문제만 다시 풀기',
+        `틀린 ${wrongQuestions.length}문항만 비우고 다시 풀까요? 이전 1차 결과(${summary.score}점 · ${summary.correctCount}/${summary.gradableCount})는 그대로 보관돼서, '재채점'을 누르기 전까지 언제든 복구할 수 있어요.`,
+        () => beginRetryWrongQuestions(wrongQuestions),
+        '다시 풀기'
+      );
+    }
+
+    function beginRetryWrongQuestions(wrongQuestions) {
+      if (!state.isGraded || !Array.isArray(wrongQuestions) || wrongQuestions.length === 0) return;
+      // Keep the current graded attempt as a recoverable snapshot. (Never overwrite while already retrying.)
+      if (!state.retryMode) {
+        state.previousAttempt = buildAttemptSnapshot();
+      }
+      wrongQuestions.forEach(q => delete state.userAnswers[q]);
       state.isGraded = false;
+      state.retryMode = true;
       state.showAnswerPages = false;
       closeModal('scoreModal');
       updateAnswerStatusBadge();
@@ -1796,13 +1913,39 @@
       renderVisiblePdfPages();
       startTimer();
       writeAutosave();
-      showToast(`틀린 ${cleared}문항을 초기화했습니다. 다시 풀어보세요!`, 'info');
+      showToast(`틀린 ${wrongQuestions.length}문항을 비웠어요. 다시 풀고 '재채점'을 눌러 주세요!`, 'info');
+    }
+
+    function restorePreviousAttempt() {
+      const prev = state.previousAttempt;
+      if (!prev) return;
+      state.userAnswers = {};
+      Object.entries(prev.userAnswers || {}).forEach(([q, a]) => {
+        const qn = parseInt(q, 10), an = parseInt(a, 10);
+        if (qn >= 1 && qn <= 200 && an >= 1 && an <= 5) state.userAnswers[qn] = an;
+      });
+      state.isGraded = true;
+      state.retryMode = false;
+      state.showAnswerPages = false;
+      if (typeof prev.elapsedSeconds === 'number') state.elapsedSeconds = Math.max(0, prev.elapsedSeconds);
+      pauseTimer();
+      updateTimerDisplay();
+      updateAnswerStatusBadge();
+      setOmrFilter('all');
+      populateScoreReport();
+      updatePostGradeUI();
+      renderVisiblePdfPages();
+      if (window.innerWidth < 1024) switchMobileTab('omr');
+      writeAutosave();
+      showToast(`↩️ 원본 결과로 복구했어요 (${prev.score}점 · ${prev.correctCount}/${prev.gradableCount})`, 'success');
     }
 
     function resetAllAnswers() {
       state.userAnswers = {};
       state.flagged = new Set();
       state.isGraded = false;
+      state.retryMode = false;
+      state.previousAttempt = null;
       state.showAnswerPages = false;
       closeModal('scoreModal');
       updateAnswerStatusBadge();
@@ -2049,10 +2192,11 @@
       );
     }
 
-    function openConfirmModal(title, message, onConfirm) {
+    function openConfirmModal(title, message, onConfirm, okLabel = '확인') {
       document.getElementById('confirmTitle').textContent = title;
       document.getElementById('confirmMessage').textContent = message;
       const okBtn = document.getElementById('confirmOkBtn');
+      okBtn.textContent = okLabel;
       okBtn.onclick = () => {
         closeModal('confirmModal');
         onConfirm();
