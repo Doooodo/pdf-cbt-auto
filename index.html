@@ -198,7 +198,7 @@
           <div class="text-lg mb-1.5">📊</div>
           <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">과목별 자동 채점</h3>
           <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            과락(40점) 및 평균 60점 합격 판정과 틀린 문제만 다시 풀기 기능을 제공합니다.
+            합격·과락 기준을 자유롭게 설정하고, 틀린 문제만 다시 풀기 기능을 제공합니다.
           </p>
         </div>
       </div>
@@ -417,16 +417,40 @@
           <input id="settingCustomSubjects" type="text" placeholder="20,20,20" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
         </div>
 
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">제한 시간 (분)</label>
+          <input id="settingTimeMinutes" type="number" min="1" max="300" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <!-- Pass / Fail score rules (personal settings, "off" allowed) -->
         <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">제한 시간 (분)</label>
-            <input id="settingTimeMinutes" type="number" min="1" max="300" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <div class="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="settingPassScore" class="text-xs font-semibold text-slate-600 dark:text-slate-400">합격 기준</label>
+              <label class="inline-flex items-center gap-1 cursor-pointer text-[11px] font-semibold text-slate-500 dark:text-slate-400 select-none">
+                <input id="settingPassScoreEnabled" type="checkbox" onchange="syncScoreRuleInputs()" class="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500" checked />
+                <span>사용</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="settingPassScore" type="number" min="1" max="100" value="60" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-40 disabled:bg-slate-100 dark:disabled:bg-slate-800/40" />
+              <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">점</span>
+            </div>
+            <p id="settingPassScoreHint" class="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">미달 시 불합격</p>
           </div>
-          <div class="flex items-end pb-2">
-            <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300">
-              <input id="settingCertPassRule" type="checkbox" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" checked />
-              <span>과락 40점 / 평균 60점 적용</span>
-            </label>
+          <div class="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="settingFailScore" class="text-xs font-semibold text-slate-600 dark:text-slate-400">과락 기준</label>
+              <label class="inline-flex items-center gap-1 cursor-pointer text-[11px] font-semibold text-slate-500 dark:text-slate-400 select-none">
+                <input id="settingFailScoreEnabled" type="checkbox" onchange="syncScoreRuleInputs()" class="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500" checked />
+                <span>사용</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="settingFailScore" type="number" min="1" max="100" value="40" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-40 disabled:bg-slate-100 dark:disabled:bg-slate-800/40" />
+              <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">점</span>
+            </div>
+            <p id="settingFailScoreHint" class="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">미만 시 과락</p>
           </div>
         </div>
       </div>
@@ -519,7 +543,9 @@
         { name: '2과목', start: 21, end: 40 },
         { name: '3과목', start: 41, end: 60 },
       ],
-      certPassRule: true,
+      certPassRule: true,     // legacy flag (kept for backward compatibility)
+      passScoreRule: 60,      // number 1~100 or null (합격/불합격 판정 끄기)
+      failScoreRule: 40,      // number 1~100 or null (과락 판정 끄기)
 
       // Answers & User Responses
       answerKey: {},       // { 1: 1, 2: 3, ... }
@@ -1364,7 +1390,7 @@
           }
         }
         const sScore = sTotal > 0 ? Math.round((sCorrect / sTotal) * 100) : 0;
-        const isFail = state.certPassRule && sScore < 40;
+        const isFail = state.failScoreRule !== null && sScore < state.failScoreRule;
         if (isFail) hasFailSubject = true;
 
         subjectsHtml.push(`
@@ -1384,22 +1410,42 @@
       });
 
       const totalScore = gradableCount > 0 ? Math.round((totalCorrect / gradableCount) * 100) : 0;
-      const isPassed = state.certPassRule ? (totalScore >= 60 && !hasFailSubject) : (totalScore >= 60);
+      const passRule = state.passScoreRule;
+      const failRule = state.failScoreRule;
+      const isPassed = passRule !== null && totalScore >= passRule && !hasFailSubject;
+
+      // Verdict badge styling (report modal + compact banner)
+      const clsReportPass = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+      const clsReportFail = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300';
+      const clsReportNeutral = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
+      const clsBannerPass = 'px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-600 text-white';
+      const clsBannerFail = 'px-2 py-0.5 rounded-md text-xs font-bold bg-rose-600 text-white';
+      const clsBannerNeutral = 'px-2 py-0.5 rounded-md text-xs font-bold bg-slate-500 text-white';
+
+      let verdict;
+      if (passRule === null && failRule === null) {
+        // Both judgments off: neutral completion badge only
+        verdict = { reportText: '채점 완료', reportClass: clsReportNeutral, bannerText: '채점 완료', bannerClass: clsBannerNeutral };
+      } else if (passRule === null) {
+        // Only fail rule active
+        if (hasFailSubject) {
+          verdict = { reportText: '과락 발생', reportClass: clsReportFail, bannerText: '과락 발생', bannerClass: clsBannerFail };
+        } else {
+          verdict = { reportText: '과락 없음', reportClass: clsReportNeutral, bannerText: '과락 없음', bannerClass: clsBannerNeutral };
+        }
+      } else if (isPassed) {
+        verdict = { reportText: '🎉 합격', reportClass: clsReportPass, bannerText: '합격', bannerClass: clsBannerPass };
+      } else {
+        verdict = { reportText: hasFailSubject ? '불합격 (과락 발생)' : '불합격', reportClass: clsReportFail, bannerText: '불합격', bannerClass: clsBannerFail };
+      }
 
       // Update Report Modal
       const passBadge = document.getElementById('reportPassBadge');
       const bannerBadge = document.getElementById('bannerPassBadge');
-      if (isPassed) {
-        passBadge.textContent = '🎉 합격';
-        passBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
-        bannerBadge.textContent = '합격';
-        bannerBadge.className = 'px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-600 text-white';
-      } else {
-        passBadge.textContent = hasFailSubject ? '불합격 (과락 발생)' : '불합격';
-        passBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300';
-        bannerBadge.textContent = '불합격';
-        bannerBadge.className = 'px-2 py-0.5 rounded-md text-xs font-bold bg-rose-600 text-white';
-      }
+      passBadge.textContent = verdict.reportText;
+      passBadge.className = verdict.reportClass;
+      bannerBadge.textContent = verdict.bannerText;
+      bannerBadge.className = verdict.bannerClass;
 
       document.getElementById('reportTotalScore').textContent = totalScore;
       document.getElementById('reportCorrectCount').textContent = `${totalCorrect} / ${gradableCount}`;
@@ -1544,7 +1590,11 @@
       document.getElementById('settingTotalQuestions').value = state.totalQuestions;
       document.getElementById('settingChoiceCount').value = state.choiceCount;
       document.getElementById('settingTimeMinutes').value = Math.round(state.timeLimitSeconds / 60);
-      document.getElementById('settingCertPassRule').checked = state.certPassRule;
+      document.getElementById('settingPassScoreEnabled').checked = state.passScoreRule !== null;
+      document.getElementById('settingFailScoreEnabled').checked = state.failScoreRule !== null;
+      document.getElementById('settingPassScore').value = state.passScoreRule ?? 60;
+      document.getElementById('settingFailScore').value = state.failScoreRule ?? 40;
+      syncScoreRuleInputs();
 
       const presetEl = document.getElementById('settingSubjectPreset');
       if (state.totalQuestions === 60 && state.subjects.length === 3) presetEl.value = 'com1';
@@ -1554,6 +1604,15 @@
 
       onSubjectPresetChange();
       document.getElementById('settingsModal').classList.remove('hidden');
+    }
+
+    function syncScoreRuleInputs() {
+      const passOn = document.getElementById('settingPassScoreEnabled').checked;
+      const failOn = document.getElementById('settingFailScoreEnabled').checked;
+      document.getElementById('settingPassScore').disabled = !passOn;
+      document.getElementById('settingFailScore').disabled = !failOn;
+      document.getElementById('settingPassScoreHint').textContent = passOn ? '미달 시 불합격' : '판정 안 함';
+      document.getElementById('settingFailScoreHint').textContent = failOn ? '미만 시 과락' : '판정 안 함';
     }
 
     function onSubjectPresetChange() {
@@ -1582,7 +1641,13 @@
       state.totalQuestions = totalQ;
       state.choiceCount = choiceC;
       state.timeLimitSeconds = timeMin * 60;
-      state.certPassRule = document.getElementById('settingCertPassRule').checked;
+      const passOn = document.getElementById('settingPassScoreEnabled').checked;
+      const failOn = document.getElementById('settingFailScoreEnabled').checked;
+      const passVal = parseInt(document.getElementById('settingPassScore').value, 10);
+      const failVal = parseInt(document.getElementById('settingFailScore').value, 10);
+      state.passScoreRule = passOn ? Math.max(1, Math.min(100, Number.isFinite(passVal) ? passVal : 60)) : null;
+      state.failScoreRule = failOn ? Math.max(1, Math.min(100, Number.isFinite(failVal) ? failVal : 40)) : null;
+      state.certPassRule = state.passScoreRule !== null;
 
       if (preset === 'com1') {
         state.subjects = [
@@ -1613,6 +1678,7 @@
 
       renderSubjectTabs();
       renderOmrList();
+      if (state.isGraded) populateScoreReport();
       closeModal('settingsModal');
       showToast('설정이 적용되었습니다.', 'success');
     }
