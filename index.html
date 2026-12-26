@@ -63,6 +63,21 @@
     .dark .pdf-page-wrapper {
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
     }
+    /* Grab-to-pan cursor when the PDF viewer overflows (zoomed in) */
+    #pdfScrollContainer.pdf-pannable {
+      cursor: grab;
+    }
+    #pdfScrollContainer.pdf-pannable:active,
+    #pdfScrollContainer.pdf-panning {
+      cursor: grabbing;
+    }
+    #pdfScrollContainer.pdf-panning {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #pdfScrollContainer.pdf-panning * {
+      cursor: grabbing !important;
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased h-screen overflow-hidden flex flex-col">
@@ -249,7 +264,7 @@
       </div>
 
       <!-- Scrollable PDF Pages Container -->
-      <div id="pdfScrollContainer" class="flex-1 overflow-auto p-3 sm:p-5 flex flex-col items-center gap-4">
+      <div id="pdfScrollContainer" class="flex-1 overflow-auto p-3 sm:p-5 flex flex-col gap-4">
         <!-- Rendered PDF canvases will be injected here -->
       </div>
     </section>
@@ -570,6 +585,7 @@
       initTheme();
       initDragAndDrop();
       initResizer();
+      initPdfPan();
 
       document.getElementById('pdfFileInput').addEventListener('change', (e) => {
         if (e.target.files && e.target.files[0]) {
@@ -661,6 +677,75 @@
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
       });
+    }
+
+    // ==================== PDF GRAB-TO-PAN (DRAG SCROLL) ====================
+    const panState = { dragging: false, startX: 0, startY: 0, startLeft: 0, startTop: 0, prevUserSelect: '' };
+
+    function updatePdfPanCursor() {
+      const container = document.getElementById('pdfScrollContainer');
+      if (!container) return;
+      const canPan =
+        container.clientWidth > 0 &&
+        (container.scrollWidth > container.clientWidth + 1 || container.scrollHeight > container.clientHeight + 1);
+      container.classList.toggle('pdf-pannable', canPan);
+      if (!canPan && panState.dragging) endPdfPan();
+    }
+
+    function isInteractivePanTarget(target) {
+      if (!target || typeof target.closest !== 'function') return false;
+      return !!target.closest('button, a, input, textarea, select, label, summary, [contenteditable="true"], [role="button"]');
+    }
+
+    function endPdfPan() {
+      const container = document.getElementById('pdfScrollContainer');
+      panState.dragging = false;
+      if (container) container.classList.remove('pdf-panning');
+      document.body.style.userSelect = panState.prevUserSelect || '';
+    }
+
+    function initPdfPan() {
+      const container = document.getElementById('pdfScrollContainer');
+      if (!container) return;
+
+      container.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        // Touch scrolling is handled natively; ignore emulated mouse events from touch.
+        if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+        if (!container.classList.contains('pdf-pannable')) return;
+        if (isInteractivePanTarget(e.target)) return;
+        // Don't hijack presses on the native scrollbars (outside the client area).
+        const rect = container.getBoundingClientRect();
+        if (e.clientX - rect.left >= container.clientLeft + container.clientWidth ||
+            e.clientY - rect.top >= container.clientTop + container.clientHeight) return;
+
+        e.preventDefault();
+        panState.dragging = true;
+        panState.startX = e.clientX;
+        panState.startY = e.clientY;
+        panState.startLeft = container.scrollLeft;
+        panState.startTop = container.scrollTop;
+        panState.prevUserSelect = document.body.style.userSelect;
+        container.classList.add('pdf-panning');
+        document.body.style.userSelect = 'none';
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!panState.dragging) return;
+        container.scrollLeft = panState.startLeft - (e.clientX - panState.startX);
+        container.scrollTop = panState.startTop - (e.clientY - panState.startY);
+      });
+
+      window.addEventListener('mouseup', () => { if (panState.dragging) endPdfPan(); });
+      container.addEventListener('mouseleave', () => { if (panState.dragging) endPdfPan(); });
+      window.addEventListener('blur', () => { if (panState.dragging) endPdfPan(); });
+
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(() => updatePdfPanCursor());
+        ro.observe(container);
+      }
+      window.addEventListener('resize', updatePdfPanCursor);
+      updatePdfPanCursor();
     }
 
     // ==================== PDF LOADING & ANSWER EXTRACTION ====================
@@ -1060,7 +1145,7 @@
         const isAnswerPage = state.hiddenAnswerPages.has(pageNum);
 
         const wrapper = document.createElement('div');
-        wrapper.className = 'pdf-page-wrapper relative bg-white rounded-lg overflow-hidden shrink-0';
+        wrapper.className = 'pdf-page-wrapper relative bg-white rounded-lg overflow-hidden shrink-0 mx-auto';
         wrapper.dataset.visibleIndex = idx + 1;
         wrapper.dataset.pdfPage = pageNum;
 
@@ -1089,6 +1174,8 @@
         ctx.scale(dpr, dpr);
         await page.render({ canvasContext: ctx, viewport }).promise;
       }
+
+      if (myGen === state.renderGeneration) updatePdfPanCursor();
     }
 
     function jumpToPage(val) {
@@ -1694,6 +1781,7 @@
       if (tab === 'pdf') {
         pdfPanel.classList.remove('hidden');
         omrPanel.classList.add('hidden');
+        updatePdfPanCursor();
         tabPdf.className = 'flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400';
         tabOmr.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent';
       } else {
