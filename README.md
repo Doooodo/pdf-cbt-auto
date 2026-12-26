@@ -6,9 +6,10 @@ A single-file web app that turns any exam PDF into a CBT practice test: it hides
 
 ## 🔗 저장소 / Repository
 
-- GitHub: **https://github.com/Doooodo/pdf-cbt-auto** (현재 비공개 / currently private)
-- 라이브 데모: 비공개 저장소로 두는 동안에는 GitHub Pages가 꺼져 있습니다. 공개(Public)로 전환하고 Pages를 켜면 **https://doooodo.github.io/pdf-cbt-auto/** 에서 열립니다.
-- 지금 바로 쓰고 싶다면 `index.html`을 내려받아 브라우저에서 열면 됩니다. (Tailwind CSS·PDF.js는 CDN에서 불러오므로 인터넷 연결은 필요합니다.)
+- GitHub: **https://github.com/Doooodo/pdf-cbt-auto** (공개 저장소 / public)
+- 라이브 데모: **https://doooodo.github.io/pdf-cbt-auto/** — GitHub Pages(`main` 브랜치)로 배포되어 바로 열 수 있습니다.
+  - Live demo: **https://doooodo.github.io/pdf-cbt-auto/** (served via GitHub Pages from `main`)
+- 로컬에서 쓰고 싶다면 `index.html`을 내려받아 브라우저에서 열어도 됩니다. (Tailwind CSS·PDF.js는 CDN에서 불러오므로 인터넷 연결은 필요합니다.)
 
 ## ✨ 주요 기능 / Features
 
@@ -33,7 +34,7 @@ A single-file web app that turns any exam PDF into a CBT practice test: it hides
 
 ## 🚀 사용법 / Usage
 
-1. `index.html`을 브라우저에서 연다. (Pages를 켰다면 라이브 링크로)
+1. 라이브 데모(**https://doooodo.github.io/pdf-cbt-auto/**)를 열거나, `index.html`을 내려받아 브라우저에서 연다.
 2. 시험지 PDF를 끌어다 놓거나 선택한다. (정답표가 마지막 페이지에 있으면 자동으로 인식·숨김 처리)
 3. 오른쪽 OMR 카드에 답을 누르고, 채점 버튼으로 과목별 점수와 합격 여부를 확인한다.
 4. 틀린 문제만 다시 풀고 싶으면 `오답만 보기`를 누른다. 답지가 궁금하면 `답지 페이지 열기`로 확인한다.
