@@ -1,0 +1,1682 @@
+<!DOCTYPE html>
+<html lang="ko" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF CBT OMR — 기출문제 자동 채점기</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <!-- Pretendard Font -->
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <!-- PDF.js 3.11.174 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.7);
+    }
+    /* OMR Bubble tactile animation */
+    .omr-bubble {
+      transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .omr-bubble:active {
+      transform: scale(0.92);
+    }
+    /* Resizer handle */
+    .resizer-handle {
+      cursor: col-resize;
+      transition: background-color 0.15s ease;
+    }
+    .resizer-handle:hover,
+    .resizer-handle.dragging {
+      background-color: #6366f1;
+    }
+    /* PDF page shadow */
+    .pdf-page-wrapper {
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
+    }
+    .dark .pdf-page-wrapper {
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased h-screen overflow-hidden flex flex-col">
+
+  <!-- ==================== TOP HEADER BAR ==================== -->
+  <header id="appHeader" class="h-14 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+    <!-- Left: Brand & File Info -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="flex items-center gap-2 shrink-0 cursor-pointer" onclick="confirmReturnHome()">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+          OMR
+        </div>
+        <span class="font-bold text-base tracking-tight hidden sm:inline">PDF CBT</span>
+      </div>
+
+      <div id="headerFileInfo" class="hidden items-center gap-2 min-w-0 ml-1">
+        <span class="text-slate-300 dark:text-slate-700">|</span>
+        <span id="fileNameDisplay" class="text-sm font-medium text-slate-700 dark:text-slate-300 truncate max-w-[120px] sm:max-w-[200px] lg:max-w-[260px]" title=""></span>
+        <button id="answerStatusBadge" onclick="openFallbackModal()" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 hover:opacity-90 transition shrink-0" title="정답 인식 상태 (클릭하여 설정)">
+          <span>🔒</span>
+          <span id="answerStatusText">정답 인식 완료</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Center: CBT Timer (visible when exam active) -->
+    <div id="headerTimerWrap" class="hidden items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+      <button id="timerModeBtn" onclick="toggleTimerMode()" class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 shadow-sm hover:text-indigo-600 transition" title="카운트다운 / 스톱워치 전환">
+        남은시간
+      </button>
+      <span id="timerDisplay" class="font-mono font-bold text-sm sm:text-base tabular-nums text-slate-800 dark:text-slate-100 min-w-[54px] text-center">60:00</span>
+      <button id="timerToggleBtn" onclick="toggleTimer()" class="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition" title="일시정지 / 시작">
+        <svg id="timerIconPause" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+        <svg id="timerIconPlay" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"/></svg>
+      </button>
+      <button onclick="resetTimer()" class="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 transition" title="타이머 초기화">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+      </button>
+    </div>
+
+    <!-- Right: Action Buttons -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <!-- Dark Mode Toggle -->
+      <button onclick="toggleDarkMode()" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="다크 모드 전환">
+        <svg id="iconSun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        <svg id="iconMoon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+      </button>
+
+      <!-- Exam-only controls -->
+      <div id="headerExamActions" class="hidden items-center gap-1.5 sm:gap-2">
+        <button onclick="openSettingsModal()" class="p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition flex items-center gap-1.5 text-xs font-medium" title="시험 설정">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span class="hidden lg:inline">설정</span>
+        </button>
+
+        <button onclick="triggerNewPdfUpload()" class="p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 text-xs font-medium" title="새 PDF 열기">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          <span class="hidden sm:inline">새 PDF</span>
+        </button>
+
+        <button id="submitExamBtn" onclick="handleGradeClick()" class="px-3 sm:px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold text-xs sm:text-sm shadow-sm transition flex items-center gap-1.5">
+          <span>채점하기</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hidden file inputs -->
+  <input type="file" id="pdfFileInput" accept="application/pdf" class="hidden" />
+  <input type="file" id="answerPdfInput" accept="application/pdf" class="hidden" />
+
+  <!-- ==================== LANDING / UPLOAD SCREEN ==================== -->
+  <main id="landingScreen" class="flex-1 overflow-y-auto flex items-center justify-center p-4 sm:p-8">
+    <div class="w-full max-w-2xl mx-auto">
+      <div class="text-center mb-8">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold mb-4 border border-indigo-100 dark:border-indigo-900">
+          <span>✨ 스포일러 방지 자동 채점</span>
+        </div>
+        <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mb-3">
+          PDF 기출문제를 <span class="text-indigo-600 dark:text-indigo-400">CBT OMR</span>로
+        </h1>
+        <p class="text-slate-600 dark:text-slate-400 text-sm sm:text-base max-w-lg mx-auto leading-relaxed">
+          컴활 1·2급, 정보처리기사 등 답지가 포함된 PDF를 올리면<br class="hidden sm:inline" />
+          <strong>답지 페이지를 자동으로 숨기고</strong> 오른쪽 OMR 카드로 즉시 채점해 드려요.
+        </p>
+      </div>
+
+      <!-- Dropzone -->
+      <div id="dropzone" onclick="document.getElementById('pdfFileInput').click()" class="group relative border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 bg-white dark:bg-slate-900 rounded-2xl p-8 sm:p-12 text-center cursor-pointer transition-all shadow-sm hover:shadow-md">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+          </svg>
+        </div>
+        <p class="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 mb-1">
+          여기에 기출문제 PDF를 끌어다 놓거나 클릭하세요
+        </p>
+        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-5">
+          모든 처리는 브라우저 안에서 안전하게 이루어집니다 (서버 전송 없음)
+        </p>
+        <span class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 group-hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm transition">
+          PDF 파일 선택하기
+        </span>
+      </div>
+
+      <!-- Feature Highlights -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4">
+          <div class="text-lg mb-1.5">🔒</div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">답지 자동 숨김</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            마지막 페이지의 정답표를 자동 인식해 정답을 저장하고, 시험 중에는 화면에서 숨겨줍니다.
+          </p>
+        </div>
+        <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4">
+          <div class="text-lg mb-1.5">🎯</div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">실전 CBT 환경</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            왼쪽 시험지 + 오른쪽 OMR 카드, 타이머, 헷갈리는 문제 ★ 북마크까지 한 번에 지원해요.
+          </p>
+        </div>
+        <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4">
+          <div class="text-lg mb-1.5">📊</div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">과목별 자동 채점</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            과락(40점) 및 평균 60점 합격 판정과 틀린 문제만 다시 풀기 기능을 제공합니다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== SPLIT-SCREEN CBT WORKSPACE ==================== -->
+  <main id="examWorkspace" class="hidden flex-1 overflow-hidden flex flex-col lg:flex-row relative">
+    <!-- Mobile View Switcher (visible < lg) -->
+    <div class="lg:hidden flex border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+      <button id="mobileTabPdf" onclick="switchMobileTab('pdf')" class="flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400">
+        📄 시험지 보기
+      </button>
+      <button id="mobileTabOmr" onclick="switchMobileTab('omr')" class="flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent">
+        ✍️ OMR 카드 (<span id="mobileOmrProgress">0/60</span>)
+      </button>
+    </div>
+
+    <!-- LEFT PANEL: PDF VIEWER -->
+    <section id="pdfPanel" class="flex-1 lg:flex lg:flex-none lg:w-[64%] h-full flex flex-col bg-slate-200/70 dark:bg-slate-950 overflow-hidden relative">
+      <!-- Sticky PDF Toolbar -->
+      <div class="h-11 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 z-10">
+        <div class="flex items-center gap-1.5">
+          <button onclick="changeZoom(-0.15)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition" title="축소">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>
+          </button>
+          <span id="zoomLevelText" class="text-xs font-semibold tabular-nums min-w-[42px] text-center text-slate-700 dark:text-slate-300">100%</span>
+          <button onclick="changeZoom(0.15)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition" title="확대">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          </button>
+          <button onclick="fitPdfWidth()" class="ml-1 px-2 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition">
+            너비 맞춤
+          </button>
+        </div>
+
+        <!-- Page Indicator & Unlock Answer Page -->
+        <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-400">
+            <input id="pageJumpInput" type="number" min="1" value="1" onchange="jumpToPage(this.value)" class="w-11 text-center py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <span>/</span>
+            <span id="visiblePageCount">1</span>
+          </div>
+
+          <button id="toggleAnswerPagesBtn" onclick="toggleAnswerPagesVisibility()" class="hidden px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 transition">
+            🔓 답지 페이지 보기
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable PDF Pages Container -->
+      <div id="pdfScrollContainer" class="flex-1 overflow-auto p-3 sm:p-5 flex flex-col items-center gap-4">
+        <!-- Rendered PDF canvases will be injected here -->
+      </div>
+    </section>
+
+    <!-- DRAGGABLE RESIZER (Desktop only) -->
+    <div id="panelResizer" class="hidden lg:flex w-1.5 shrink-0 bg-slate-200 dark:bg-slate-800 resizer-handle items-center justify-center z-20" title="드래그하여 너비 조절">
+      <div class="w-0.5 h-8 rounded-full bg-slate-400/60 dark:bg-slate-600"></div>
+    </div>
+
+    <!-- RIGHT PANEL: INTERACTIVE OMR CARD -->
+    <aside id="omrPanel" class="hidden lg:flex flex-1 h-full flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 overflow-hidden min-w-[300px]">
+      <!-- Post-Grading Compact Score Banner -->
+      <div id="omrScoreBanner" class="hidden shrink-0 px-4 py-3 bg-indigo-50/90 dark:bg-indigo-950/50 border-b border-indigo-100 dark:border-indigo-900/60 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span id="bannerPassBadge" class="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-600 text-white">합격</span>
+          <div class="text-sm font-bold text-slate-900 dark:text-white">
+            <span id="bannerScoreText">0점</span>
+            <span id="bannerCorrectText" class="text-xs font-medium text-slate-500 dark:text-slate-400 ml-1">(0/60)</span>
+          </div>
+        </div>
+        <button onclick="openScoreModal()" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
+          성적표 보기
+        </button>
+      </div>
+
+      <!-- OMR Header & Progress -->
+      <div class="shrink-0 px-4 pt-3 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2">
+            <h2 class="font-bold text-sm text-slate-800 dark:text-slate-100">OMR 답안카드</h2>
+            <span id="omrProgressBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              풀이 0 / 60
+            </span>
+          </div>
+          <span id="omrRemainText" class="text-xs text-slate-500 dark:text-slate-400">남음 60</span>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
+          <div id="omrProgressBar" class="h-full bg-indigo-600 transition-all duration-300 rounded-full" style="width: 0%"></div>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl text-xs font-medium">
+          <button onclick="setOmrFilter('all')" id="filterAll" class="flex-1 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition">전체</button>
+          <button onclick="setOmrFilter('unanswered')" id="filterUnanswered" class="flex-1 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">미풀이</button>
+          <button onclick="setOmrFilter('flagged')" id="filterFlagged" class="flex-1 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">★ 체크</button>
+          <button onclick="setOmrFilter('wrong')" id="filterWrong" class="hidden flex-1 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition font-semibold">오답만</button>
+        </div>
+
+        <!-- Subject Jump Tabs -->
+        <div id="subjectTabsContainer" class="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5">
+          <!-- Injected dynamically -->
+        </div>
+      </div>
+
+      <!-- OMR Rows List -->
+      <div id="omrListContainer" class="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+        <!-- OMR rows injected dynamically -->
+      </div>
+    </aside>
+  </main>
+
+  <!-- ==================== LOADING OVERLAY ==================== -->
+  <div id="loadingOverlay" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-sm w-full text-center shadow-xl border border-slate-200 dark:border-slate-800">
+      <div class="w-10 h-10 border-4 border-indigo-200 dark:border-indigo-900 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4"></div>
+      <h3 id="loadingTitle" class="font-bold text-base text-slate-900 dark:text-white mb-1">PDF 분석 중...</h3>
+      <p id="loadingSubtitle" class="text-xs text-slate-500 dark:text-slate-400">답지 페이지를 자동으로 찾고 있습니다.</p>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== MODAL: FALLBACK / ANSWER KEY SETUP ==================== -->
+  <div id="fallbackModal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+          <span>🔑</span> 정답 설정 및 인식 상태
+        </h3>
+        <button onclick="closeModal('fallbackModal')" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400">✕</button>
+      </div>
+      <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div id="fallbackInfoBox" class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <!-- Dynamic status message -->
+        </div>
+
+        <!-- Option 1: Upload Separate Answer PDF -->
+        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <h4 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">1. 별도 답지 PDF 업로드</h4>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">시험지와 답지가 따로 있는 경우 답지 PDF만 올려주세요.</p>
+          <button onclick="document.getElementById('answerPdfInput').click()" class="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition">
+            📄 답지 PDF 선택
+          </button>
+        </div>
+
+        <!-- Option 2: Pick Answer Page Number -->
+        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <h4 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">2. 현재 PDF에서 답지 페이지 직접 지정</h4>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">예: 7 또는 7,8 (지정한 페이지는 시험 중 숨겨집니다)</p>
+          <div class="flex gap-2">
+            <input id="manualAnswerPagesInput" type="text" placeholder="예: 7" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button onclick="applyManualAnswerPages()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+              페이지 추출
+            </button>
+          </div>
+        </div>
+
+        <!-- Option 3: Manual Answer String Paste -->
+        <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+          <h4 class="font-bold text-sm text-slate-800 dark:text-slate-100 mb-1">3. 정답 번호 직접 붙여넣기</h4>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">
+            연속 숫자(<code class="bg-slate-100 dark:bg-slate-800 px-1 rounded">132324...</code>) 또는 <code class="bg-slate-100 dark:bg-slate-800 px-1 rounded">1.1 2.3 3.2</code> 형식 모두 인식합니다.
+          </p>
+          <textarea id="manualAnswerStringInput" rows="3" placeholder="정답을 붙여넣으세요..." class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-2"></textarea>
+          <button onclick="applyManualAnswerString()" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+            정답 적용하기
+          </button>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+        <button onclick="closeModal('fallbackModal')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+          닫기 (나중에 설정)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: EXAM SETTINGS ==================== -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900 dark:text-white">⚙️ 시험 및 OMR 설정</h3>
+        <button onclick="closeModal('settingsModal')" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">총 문항 수</label>
+            <input id="settingTotalQuestions" type="number" min="1" max="200" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">선지 개수</label>
+            <select id="settingChoiceCount" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="4">4지선다 (①~④)</option>
+              <option value="5">5지선다 (①~⑤)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">과목 구성 프리셋</label>
+          <select id="settingSubjectPreset" onchange="onSubjectPresetChange()" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="com1">컴활 1급 (1·2·3과목 각 20문항 / 60분)</option>
+            <option value="com2">컴활 2급 (1·2과목 각 20문항 / 40분)</option>
+            <option value="single">단일 과목 (전체 통합)</option>
+            <option value="custom">사용자 지정 (문항 수 쉼표 구분)</option>
+          </select>
+        </div>
+
+        <div id="customSubjectsWrap" class="hidden">
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">과목별 문항 수 (예: 20,20,20)</label>
+          <input id="settingCustomSubjects" type="text" placeholder="20,20,20" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">제한 시간 (분)</label>
+            <input id="settingTimeMinutes" type="number" min="1" max="300" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <input id="settingCertPassRule" type="checkbox" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" checked />
+              <span>과락 40점 / 평균 60점 적용</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+        <button onclick="closeModal('settingsModal')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">취소</button>
+        <button onclick="saveSettings()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">적용하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIRMATION DIALOG ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-slate-800 p-5">
+      <h3 id="confirmTitle" class="font-bold text-base text-slate-900 dark:text-white mb-2">확인</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-5"></p>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('confirmModal')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition">취소</button>
+        <button id="confirmOkBtn" class="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SCORE REPORT ==================== -->
+  <div id="scoreModal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900 dark:text-white">📊 채점 결과 리포트</h3>
+        <button onclick="closeModal('scoreModal')" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400">✕</button>
+      </div>
+      <div class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+        <!-- Top Score Hero -->
+        <div class="text-center py-4 px-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+          <div id="reportPassBadge" class="inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+            합격
+          </div>
+          <div class="text-4xl font-black text-slate-900 dark:text-white tracking-tight">
+            <span id="reportTotalScore">0</span><span class="text-lg font-bold text-slate-500 ml-0.5">점</span>
+          </div>
+          <div class="mt-2 flex items-center justify-center gap-4 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span>정답 <strong id="reportCorrectCount" class="text-slate-800 dark:text-slate-200">0 / 60</strong></span>
+            <span>·</span>
+            <span>소요시간 <strong id="reportElapsedTime" class="text-slate-800 dark:text-slate-200">00:00</strong></span>
+          </div>
+        </div>
+
+        <!-- Subject Breakdown -->
+        <div id="reportSubjectsList" class="space-y-2.5">
+          <!-- Injected dynamically -->
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="p-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2">
+        <button onclick="viewWrongOnlyFromReport()" class="py-2.5 px-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition">
+          오답만 보기
+        </button>
+        <button onclick="retryWrongQuestions()" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">
+          틀린 문제만 다시 풀기
+        </button>
+        <button id="reportOpenAnswerBtn" onclick="unlockAndJumpToAnswerPage()" class="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
+          🔓 답지 페이지 열기
+        </button>
+        <button onclick="resetAllAnswers()" class="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
+          처음부터 다시 풀기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    // Configure PDF.js worker
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    // ==================== GLOBAL STATE ====================
+    const state = {
+      pdfDoc: null,
+      fileName: '',
+      totalPages: 0,
+      hiddenAnswerPages: new Set(), // 1-based page numbers detected as answer sheets
+      showAnswerPages: false,       // Only allowed after grading
+      zoom: 1.0,
+      renderGeneration: 0,
+
+      // Exam & OMR configuration
+      totalQuestions: 60,
+      choiceCount: 4,
+      subjects: [
+        { name: '1과목', start: 1, end: 20 },
+        { name: '2과목', start: 21, end: 40 },
+        { name: '3과목', start: 41, end: 60 },
+      ],
+      certPassRule: true,
+
+      // Answers & User Responses
+      answerKey: {},       // { 1: 1, 2: 3, ... }
+      userAnswers: {},     // { 1: 2, 2: 3, ... }
+      flagged: new Set(),  // Set of question numbers
+      isGraded: false,
+      omrFilter: 'all',    // 'all' | 'unanswered' | 'flagged' | 'wrong'
+
+      // Timer
+      timerMode: 'countdown', // 'countdown' | 'stopwatch'
+      timeLimitSeconds: 3600,
+      timerSeconds: 3600,
+      elapsedSeconds: 0,
+      timerRunning: false,
+      timerInterval: null,
+    };
+
+    const CIRCLED_MAP = { '①': 1, '②': 2, '③': 3, '④': 4, '⑤': 5 };
+
+    // ==================== INITIALIZATION ====================
+    document.addEventListener('DOMContentLoaded', () => {
+      initTheme();
+      initDragAndDrop();
+      initResizer();
+
+      document.getElementById('pdfFileInput').addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          loadExamPdf(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      document.getElementById('answerPdfInput').addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          loadSeparateAnswerPdf(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      // Track scroll position in PDF viewer to update current page input
+      const scrollContainer = document.getElementById('pdfScrollContainer');
+      scrollContainer.addEventListener('scroll', updateCurrentPageOnScroll, { passive: true });
+    });
+
+    // ==================== THEME MANAGEMENT ====================
+    function initTheme() {
+      const saved = localStorage.getItem('pdf_cbt_theme');
+      if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+    }
+
+    function toggleDarkMode() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('pdf_cbt_theme', isDark ? 'dark' : 'light');
+    }
+
+    // ==================== DRAG & DROP ====================
+    function initDragAndDrop() {
+      const dropzone = document.getElementById('dropzone');
+      ['dragenter', 'dragover'].forEach((evt) => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.add('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evt) => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.remove('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+        });
+      });
+      dropzone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file && file.type === 'application/pdf') {
+          loadExamPdf(file);
+        } else {
+          showToast('PDF 파일만 업로드할 수 있습니다.', 'error');
+        }
+      });
+    }
+
+    // ==================== SPLIT-SCREEN RESIZER ====================
+    function initResizer() {
+      const resizer = document.getElementById('panelResizer');
+      const leftPanel = document.getElementById('pdfPanel');
+      const workspace = document.getElementById('examWorkspace');
+      let isDragging = false;
+
+      resizer.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        resizer.classList.add('dragging');
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const rect = workspace.getBoundingClientRect();
+        let newLeftWidth = ((e.clientX - rect.left) / rect.width) * 100;
+        newLeftWidth = Math.max(30, Math.min(78, newLeftWidth));
+        leftPanel.style.width = `${newLeftWidth}%`;
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (!isDragging) return;
+        isDragging = false;
+        resizer.classList.remove('dragging');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      });
+    }
+
+    // ==================== PDF LOADING & ANSWER EXTRACTION ====================
+    async function loadExamPdf(file) {
+      showLoading('PDF 불러오는 중...', '답지 페이지와 정답을 자동으로 분석하고 있습니다.');
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+        // Reset exam state
+        state.pdfDoc = pdf;
+        state.fileName = file.name;
+        state.totalPages = pdf.numPages;
+        state.hiddenAnswerPages = new Set();
+        state.showAnswerPages = false;
+        state.answerKey = {};
+        state.userAnswers = {};
+        state.flagged = new Set();
+        state.isGraded = false;
+        state.omrFilter = 'all';
+
+        // Scan all pages for answer sheets
+        await scanPdfForAnswers(pdf);
+
+        // Configure defaults based on extracted answers
+        configureExamDefaults();
+
+        // Switch UI to workspace
+        document.getElementById('landingScreen').classList.add('hidden');
+        document.getElementById('examWorkspace').classList.remove('hidden');
+        document.getElementById('headerFileInfo').classList.remove('hidden');
+        document.getElementById('headerFileInfo').classList.add('flex');
+        document.getElementById('headerTimerWrap').classList.remove('hidden');
+        document.getElementById('headerTimerWrap').classList.add('flex');
+        document.getElementById('headerExamActions').classList.remove('hidden');
+        document.getElementById('headerExamActions').classList.add('flex');
+
+        document.getElementById('fileNameDisplay').textContent = file.name;
+        document.getElementById('fileNameDisplay').title = file.name;
+
+        updateAnswerStatusBadge();
+        updatePostGradeUI();
+        renderSubjectTabs();
+        renderOmrList();
+        resetTimer(true);
+
+        // Render PDF pages (excluding hidden answer pages)
+        await fitPdfWidth();
+
+        hideLoading();
+
+        const keyCount = Object.keys(state.answerKey).length;
+        if (keyCount > 0) {
+          const hiddenList = Array.from(state.hiddenAnswerPages).sort((a, b) => a - b).map(p => `${p}p`).join(', ');
+          showToast(`🔒 ${keyCount}문항 정답 자동 인식 완료!${hiddenList ? ` (답지 ${hiddenList} 숨김됨)` : ''}`, 'success');
+        } else {
+          showToast('답지 페이지를 자동으로 찾지 못했습니다. 정답을 설정해 주세요.', 'info');
+          openFallbackModal();
+        }
+      } catch (err) {
+        console.error(err);
+        hideLoading();
+        showToast('PDF 파일을 여는 중 오류가 발생했습니다.', 'error');
+      }
+    }
+
+    /**
+     * Scans all pages of a PDF to detect answer key pages and extract question -> answer pairs.
+     */
+    async function scanPdfForAnswers(pdf) {
+      const pageResults = [];
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const textContent = await page.getTextContent();
+        const items = textContent.items.map(it => it.str).filter(s => s.trim().length > 0);
+        const fullText = items.join(' ');
+        const parsed = parseAnswersFromTokens(items, fullText);
+        const hasKeyword = /(정답|정답표|정답\s*및\s*해설|답안지|모범\s*답안|해답)/.test(fullText);
+
+        // Heuristic: Answer page has high count of parsed answers, or keyword + answers,
+        // and typically doesn't have long question sentences per answer.
+        const avgCharsPerAnswer = parsed.count > 0 ? fullText.length / parsed.count : 999;
+        const isLikelyAnswerPage =
+          (hasKeyword && parsed.count >= 5) ||
+          (parsed.count >= 15 && avgCharsPerAnswer < 90) ||
+          (p === pdf.numPages && parsed.count >= 10 && avgCharsPerAnswer < 140);
+
+        pageResults.push({ pageNum: p, parsed, hasKeyword, isLikelyAnswerPage });
+      }
+
+      // Collect answers from detected answer pages
+      const combined = {};
+      pageResults.forEach((res) => {
+        if (res.isLikelyAnswerPage) {
+          state.hiddenAnswerPages.add(res.pageNum);
+          Object.assign(combined, res.parsed.answers);
+        }
+      });
+
+      state.answerKey = combined;
+    }
+
+    /**
+     * Robustly parses Korean exam answer keys from PDF text tokens.
+     * Supports:
+     * - "1.1", "2.3", "60.3" (Sinagong style)
+     * - "1. ①", "1) 3", "1번 2", "1: ④"
+     * - Separate tokens: ["1.", "1"], ["1", "①"], ["1번", "3"]
+     */
+    function parseAnswersFromTokens(tokens, fullText) {
+      const answers = {};
+
+      // Normalize circled numbers to digits
+      const normalize = (str) => str.replace(/[①②③④⑤]/g, (m) => CIRCLED_MAP[m]);
+      const normText = normalize(fullText);
+
+      // Pattern 1: Explicit delimiter like 1.1, 1. 1, 1) 3, 1-2, 1:4, 1번 3
+      const regexDelim = /(?:^|[\s|,;])(\d{1,3})\s*(?:[.\)\-:]|번)\s*([1-5])(?=$|[\s|,;.\)]|\D)/g;
+      let match;
+      while ((match = regexDelim.exec(normText)) !== null) {
+        const q = parseInt(match[1], 10);
+        const a = parseInt(match[2], 10);
+        if (q >= 1 && q <= 200 && a >= 1 && a <= 5) {
+          if (!answers[q]) answers[q] = a;
+        }
+      }
+
+      // Pattern 2: Original text with circled numbers directly after question number (e.g. "1 ①", "12③")
+      const regexCircled = /(?:^|[\s|,;])(\d{1,3})\s*[.\)\-:번]?\s*([①②③④⑤])/g;
+      while ((match = regexCircled.exec(fullText)) !== null) {
+        const q = parseInt(match[1], 10);
+        const a = CIRCLED_MAP[match[2]];
+        if (q >= 1 && q <= 200 && a >= 1 && a <= 5) {
+          if (!answers[q]) answers[q] = a;
+        }
+      }
+
+      // Pattern 3: Token-pair fallback (e.g. token[i] is "1." or "1" and token[i+1] is "3" or "③")
+      if (Object.keys(answers).length < 5) {
+        for (let i = 0; i < tokens.length - 1; i++) {
+          const t1 = tokens[i].trim();
+          const t2 = normalize(tokens[i + 1].trim());
+          const m1 = t1.match(/^(\d{1,3})[.\)\-:번]?$/);
+          const m2 = t2.match(/^([1-5])$/);
+          if (m1 && m2) {
+            const q = parseInt(m1[1], 10);
+            const a = parseInt(m2[1], 10);
+            if (q >= 1 && q <= 200 && !answers[q]) {
+              answers[q] = a;
+              i++; // consume pair
+            }
+          }
+        }
+      }
+
+      return { answers, count: Object.keys(answers).length };
+    }
+
+    function configureExamDefaults() {
+      const keys = Object.keys(state.answerKey).map(Number);
+      if (keys.length > 0) {
+        const maxQ = Math.max(...keys);
+        const maxChoice = Math.max(...Object.values(state.answerKey));
+        state.totalQuestions = maxQ;
+        state.choiceCount = maxChoice > 4 ? 5 : 4;
+      } else {
+        state.totalQuestions = 60;
+        state.choiceCount = 4;
+      }
+
+      // Auto-assign subject presets
+      if (state.totalQuestions === 60) {
+        state.subjects = [
+          { name: '1과목', start: 1, end: 20 },
+          { name: '2과목', start: 21, end: 40 },
+          { name: '3과목', start: 41, end: 60 },
+        ];
+        state.timeLimitSeconds = 60 * 60;
+      } else if (state.totalQuestions === 40) {
+        state.subjects = [
+          { name: '1과목', start: 1, end: 20 },
+          { name: '2과목', start: 21, end: 40 },
+        ];
+        state.timeLimitSeconds = 40 * 60;
+      } else {
+        state.subjects = [
+          { name: '전체 문항', start: 1, end: state.totalQuestions },
+        ];
+        state.timeLimitSeconds = Math.max(10, state.totalQuestions) * 60;
+      }
+      state.timerSeconds = state.timeLimitSeconds;
+    }
+
+    // ==================== FALLBACK ANSWER EXTRACTION ====================
+    async function loadSeparateAnswerPdf(file) {
+      showLoading('답지 PDF 분석 중...', '정답을 추출하고 있습니다.');
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const combined = {};
+        for (let p = 1; p <= pdf.numPages; p++) {
+          const page = await pdf.getPage(p);
+          const textContent = await page.getTextContent();
+          const items = textContent.items.map(it => it.str).filter(s => s.trim().length > 0);
+          const parsed = parseAnswersFromTokens(items, items.join(' '));
+          Object.assign(combined, parsed.answers);
+        }
+        hideLoading();
+        const count = Object.keys(combined).length;
+        if (count > 0) {
+          state.answerKey = combined;
+          configureExamDefaults();
+          updateAnswerStatusBadge();
+          renderSubjectTabs();
+          renderOmrList();
+          closeModal('fallbackModal');
+          showToast(`🔒 별도 답지에서 ${count}문항 정답을 인식했습니다!`, 'success');
+        } else {
+          showToast('답지 PDF에서 정답을 찾지 못했습니다. 직접 입력을 이용해 주세요.', 'error');
+        }
+      } catch (err) {
+        hideLoading();
+        showToast('답지 PDF를 읽는 중 오류가 발생했습니다.', 'error');
+      }
+    }
+
+    async function applyManualAnswerPages() {
+      const input = document.getElementById('manualAnswerPagesInput').value.trim();
+      if (!input || !state.pdfDoc) return;
+      const pages = input.split(/[,\s]+/).map(Number).filter(n => n >= 1 && n <= state.totalPages);
+      if (pages.length === 0) {
+        showToast(`1 ~ ${state.totalPages} 사이의 페이지 번호를 입력해 주세요.`, 'error');
+        return;
+      }
+
+      showLoading('지정 페이지 분석 중...', '정답을 추출하고 해당 페이지를 숨깁니다.');
+      const combined = {};
+      state.hiddenAnswerPages = new Set(pages);
+
+      for (const p of pages) {
+        const page = await state.pdfDoc.getPage(p);
+        const textContent = await page.getTextContent();
+        const items = textContent.items.map(it => it.str).filter(s => s.trim().length > 0);
+        const parsed = parseAnswersFromTokens(items, items.join(' '));
+        Object.assign(combined, parsed.answers);
+      }
+
+      hideLoading();
+      const count = Object.keys(combined).length;
+      if (count > 0) {
+        state.answerKey = combined;
+        configureExamDefaults();
+        updateAnswerStatusBadge();
+        renderSubjectTabs();
+        renderOmrList();
+        await renderVisiblePdfPages();
+        closeModal('fallbackModal');
+        showToast(`🔒 ${pages.join(', ')}p에서 ${count}문항 정답을 인식하고 숨겼습니다.`, 'success');
+      } else {
+        showToast('해당 페이지에서 정답 패턴을 찾지 못했습니다.', 'error');
+      }
+    }
+
+    function applyManualAnswerString() {
+      const raw = document.getElementById('manualAnswerStringInput').value.trim();
+      if (!raw) return;
+
+      const parsed = parseAnswersFromTokens(raw.split(/\s+/), raw);
+      let finalAnswers = parsed.answers;
+
+      // If no "1.1" pattern found, treat as pure sequence of digits 1-5 (e.g. "132412...")
+      if (Object.keys(finalAnswers).length < 3) {
+        const norm = raw.replace(/[①②③④⑤]/g, (m) => CIRCLED_MAP[m]);
+        const digits = norm.match(/[1-5]/g);
+        if (digits && digits.length > 0) {
+          finalAnswers = {};
+          digits.forEach((d, idx) => {
+            finalAnswers[idx + 1] = parseInt(d, 10);
+          });
+        }
+      }
+
+      const count = Object.keys(finalAnswers).length;
+      if (count > 0) {
+        state.answerKey = finalAnswers;
+        configureExamDefaults();
+        updateAnswerStatusBadge();
+        renderSubjectTabs();
+        renderOmrList();
+        closeModal('fallbackModal');
+        showToast(`🔒 ${count}문항 정답이 적용되었습니다.`, 'success');
+      } else {
+        showToast('인식 가능한 정답 번호가 없습니다.', 'error');
+      }
+    }
+
+    function openFallbackModal() {
+      const count = Object.keys(state.answerKey).length;
+      const hiddenArr = Array.from(state.hiddenAnswerPages).sort((a, b) => a - b);
+      const infoBox = document.getElementById('fallbackInfoBox');
+      if (count > 0) {
+        infoBox.innerHTML = `현재 <strong>${count}문항</strong>의 정답이 안전하게 저장되어 있습니다.` +
+          (hiddenArr.length ? ` (답지 페이지: <strong>${hiddenArr.join(', ')}p</strong> 숨김 처리됨)` : '');
+      } else {
+        infoBox.innerHTML = `현재 인식된 정답이 없습니다. 아래 방법 중 하나를 선택해 정답을 등록하거나, 우선 OMR로 문제를 푼 뒤 나중에 등록할 수 있습니다.`;
+      }
+      document.getElementById('fallbackModal').classList.remove('hidden');
+    }
+
+    function updateAnswerStatusBadge() {
+      const badge = document.getElementById('answerStatusBadge');
+      const text = document.getElementById('answerStatusText');
+      const count = Object.keys(state.answerKey).length;
+      const hiddenArr = Array.from(state.hiddenAnswerPages).sort((a, b) => a - b);
+
+      if (count > 0) {
+        badge.className = 'hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 hover:opacity-90 transition shrink-0';
+        const hiddenStr = hiddenArr.length ? ` · 답지(${hiddenArr.join(',')}p) ${state.showAnswerPages ? '표시됨' : '숨김됨'}` : '';
+        text.textContent = `${count}문항 정답 인식${hiddenStr}`;
+      } else {
+        badge.className = 'hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 hover:opacity-90 transition shrink-0';
+        text.textContent = '정답 미등록 (클릭하여 설정)';
+      }
+    }
+
+    // ==================== PDF RENDERING (HIGH-DPI) ====================
+    function getVisiblePageNumbers() {
+      const pages = [];
+      for (let p = 1; p <= state.totalPages; p++) {
+        if (!state.hiddenAnswerPages.has(p) || (state.isGraded && state.showAnswerPages)) {
+          pages.push(p);
+        }
+      }
+      // Fallback: if all pages were somehow hidden, show all
+      if (pages.length === 0) {
+        for (let p = 1; p <= state.totalPages; p++) pages.push(p);
+      }
+      return pages;
+    }
+
+    async function fitPdfWidth() {
+      if (!state.pdfDoc) return;
+      const container = document.getElementById('pdfScrollContainer');
+      const firstVisible = getVisiblePageNumbers()[0] || 1;
+      const page = await state.pdfDoc.getPage(firstVisible);
+      const viewport = page.getViewport({ scale: 1.0 });
+      const availableWidth = Math.max(280, container.clientWidth - 40);
+      state.zoom = Math.max(0.5, Math.min(2.2, availableWidth / viewport.width));
+      document.getElementById('zoomLevelText').textContent = `${Math.round(state.zoom * 100)}%`;
+      await renderVisiblePdfPages();
+    }
+
+    async function changeZoom(delta) {
+      if (!state.pdfDoc) return;
+      state.zoom = Math.max(0.5, Math.min(2.5, +(state.zoom + delta).toFixed(2)));
+      document.getElementById('zoomLevelText').textContent = `${Math.round(state.zoom * 100)}%`;
+      await renderVisiblePdfPages();
+    }
+
+    async function renderVisiblePdfPages() {
+      if (!state.pdfDoc) return;
+      const myGen = ++state.renderGeneration;
+      const container = document.getElementById('pdfScrollContainer');
+      const visiblePages = getVisiblePageNumbers();
+
+      document.getElementById('visiblePageCount').textContent = visiblePages.length;
+      document.getElementById('pageJumpInput').max = visiblePages.length;
+
+      container.innerHTML = '';
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+      for (let idx = 0; idx < visiblePages.length; idx++) {
+        if (myGen !== state.renderGeneration) return; // Cancelled by newer render
+
+        const pageNum = visiblePages[idx];
+        const isAnswerPage = state.hiddenAnswerPages.has(pageNum);
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'pdf-page-wrapper relative bg-white rounded-lg overflow-hidden shrink-0';
+        wrapper.dataset.visibleIndex = idx + 1;
+        wrapper.dataset.pdfPage = pageNum;
+
+        if (isAnswerPage) {
+          const tag = document.createElement('div');
+          tag.className = 'bg-emerald-600 text-white text-xs font-bold px-3 py-1 text-center';
+          tag.textContent = `🔓 답지 페이지 (원본 ${pageNum}p)`;
+          wrapper.appendChild(tag);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'block';
+        wrapper.appendChild(canvas);
+        container.appendChild(wrapper);
+
+        const page = await state.pdfDoc.getPage(pageNum);
+        if (myGen !== state.renderGeneration) return;
+
+        const viewport = page.getViewport({ scale: state.zoom });
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+      }
+    }
+
+    function jumpToPage(val) {
+      const idx = parseInt(val, 10);
+      const container = document.getElementById('pdfScrollContainer');
+      const target = container.querySelector(`[data-visible-index="${idx}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function updateCurrentPageOnScroll() {
+      const container = document.getElementById('pdfScrollContainer');
+      const wrappers = container.querySelectorAll('.pdf-page-wrapper');
+      const scrollTop = container.scrollTop + 60;
+      for (const w of wrappers) {
+        if (w.offsetTop + w.offsetHeight > scrollTop) {
+          document.getElementById('pageJumpInput').value = w.dataset.visibleIndex;
+          break;
+        }
+      }
+    }
+
+    async function toggleAnswerPagesVisibility() {
+      if (!state.isGraded) return;
+      state.showAnswerPages = !state.showAnswerPages;
+      updateAnswerStatusBadge();
+      updatePostGradeUI();
+      await renderVisiblePdfPages();
+      if (state.showAnswerPages) {
+        const visiblePages = getVisiblePageNumbers();
+        jumpToPage(visiblePages.length);
+      }
+    }
+
+    // ==================== OMR RENDERING & INTERACTION ====================
+    function renderSubjectTabs() {
+      const container = document.getElementById('subjectTabsContainer');
+      container.innerHTML = '';
+      if (state.subjects.length <= 1) {
+        container.classList.add('hidden');
+        return;
+      }
+      container.classList.remove('hidden');
+
+      state.subjects.forEach((subj) => {
+        const btn = document.createElement('button');
+        btn.className = 'shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 text-slate-600 dark:text-slate-300 transition';
+        btn.textContent = `${subj.name} (${subj.start}~${subj.end})`;
+        btn.onclick = () => {
+          if (state.omrFilter !== 'all') setOmrFilter('all');
+          const row = document.getElementById(`omr-row-${subj.start}`);
+          if (row) row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    function setOmrFilter(filter) {
+      state.omrFilter = filter;
+      const tabs = {
+        all: 'filterAll',
+        unanswered: 'filterUnanswered',
+        flagged: 'filterFlagged',
+        wrong: 'filterWrong',
+      };
+      Object.entries(tabs).forEach(([key, id]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (key === filter) {
+          el.classList.add('bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+          el.classList.remove('text-slate-600', 'dark:text-slate-400');
+        } else {
+          el.classList.remove('bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+          if (key !== 'wrong') el.classList.add('text-slate-600', 'dark:text-slate-400');
+        }
+      });
+      renderOmrList();
+    }
+
+    function renderOmrList() {
+      const container = document.getElementById('omrListContainer');
+      container.innerHTML = '';
+
+      let visibleCount = 0;
+
+      for (let q = 1; q <= state.totalQuestions; q++) {
+        const userAns = state.userAnswers[q];
+        const correctAns = state.answerKey[q];
+        const isFlagged = state.flagged.has(q);
+        const isCorrect = state.isGraded && correctAns !== undefined && userAns === correctAns;
+        const isWrong = state.isGraded && correctAns !== undefined && userAns !== correctAns;
+
+        // Apply filters
+        if (state.omrFilter === 'unanswered' && userAns !== undefined) continue;
+        if (state.omrFilter === 'flagged' && !isFlagged) continue;
+        if (state.omrFilter === 'wrong' && !isWrong) continue;
+
+        visibleCount++;
+
+        // Subject divider header (only in 'all' view)
+        if (state.omrFilter === 'all' && state.subjects.length > 1) {
+          const subj = state.subjects.find(s => s.start === q);
+          if (subj) {
+            const divider = document.createElement('div');
+            divider.className = 'pt-2 pb-1 px-1 text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-2';
+            divider.innerHTML = `<span>${subj.name}</span><div class="flex-1 h-px bg-slate-200 dark:bg-slate-800"></div>`;
+            container.appendChild(divider);
+          }
+        }
+
+        const row = document.createElement('div');
+        row.id = `omr-row-${q}`;
+        let rowBg = 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50 border-slate-100 dark:border-slate-800/80';
+        if (isCorrect) rowBg = 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-900/50';
+        if (isWrong) rowBg = 'bg-rose-50/60 dark:bg-rose-950/25 border-rose-200/70 dark:border-rose-900/50';
+
+        row.className = `flex items-center justify-between px-2.5 py-2 rounded-xl border transition ${rowBg}`;
+
+        // Left: Question number + Flag button
+        const leftDiv = document.createElement('div');
+        leftDiv.className = 'flex items-center gap-1.5 min-w-[68px]';
+
+        const flagBtn = document.createElement('button');
+        flagBtn.className = `text-sm leading-none p-1 rounded-md transition ${isFlagged ? 'text-amber-400 scale-110' : 'text-slate-300 dark:text-slate-700 hover:text-amber-300'}`;
+        flagBtn.innerHTML = '★';
+        flagBtn.title = '헷갈리는 문제 표시';
+        flagBtn.onclick = () => toggleFlag(q);
+
+        const qNumSpan = document.createElement('span');
+        qNumSpan.className = 'font-bold text-sm tabular-nums text-slate-700 dark:text-slate-200 w-7 text-right';
+        qNumSpan.textContent = `${q}.`;
+
+        leftDiv.appendChild(flagBtn);
+        leftDiv.appendChild(qNumSpan);
+
+        // Center: OMR Bubbles
+        const bubblesDiv = document.createElement('div');
+        bubblesDiv.className = 'flex items-center gap-2 sm:gap-2.5';
+
+        for (let c = 1; c <= state.choiceCount; c++) {
+          const btn = document.createElement('button');
+          const isSelected = userAns === c;
+          const isTrueAnswer = state.isGraded && correctAns === c;
+
+          let bubbleClass = 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-indigo-500 dark:hover:border-indigo-400';
+
+          if (!state.isGraded) {
+            if (isSelected) {
+              bubbleClass = 'bg-slate-900 dark:bg-indigo-500 border-slate-900 dark:border-indigo-500 text-white shadow-sm';
+            }
+          } else {
+            if (isSelected && isTrueAnswer) {
+              bubbleClass = 'bg-emerald-600 border-emerald-600 text-white shadow-sm';
+            } else if (isSelected && !isTrueAnswer) {
+              bubbleClass = 'bg-rose-600 border-rose-600 text-white shadow-sm';
+            } else if (!isSelected && isTrueAnswer) {
+              bubbleClass = 'bg-emerald-100 dark:bg-emerald-900/80 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-2 ring-emerald-400/50 font-extrabold';
+            }
+          }
+
+          btn.className = `omr-bubble w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 font-bold text-xs sm:text-sm flex items-center justify-center ${bubbleClass}`;
+          btn.textContent = c;
+          btn.onclick = () => selectAnswer(q, c);
+          bubblesDiv.appendChild(btn);
+        }
+
+        // Right: Result badge (post-grading)
+        const rightDiv = document.createElement('div');
+        rightDiv.className = 'w-6 flex items-center justify-center shrink-0';
+        if (isCorrect) {
+          rightDiv.innerHTML = `<span class="text-emerald-600 dark:text-emerald-400 font-extrabold text-sm">O</span>`;
+        } else if (isWrong) {
+          rightDiv.innerHTML = `<span class="text-rose-600 dark:text-rose-400 font-extrabold text-sm">X</span>`;
+        }
+
+        row.appendChild(leftDiv);
+        row.appendChild(bubblesDiv);
+        row.appendChild(rightDiv);
+        container.appendChild(row);
+      }
+
+      if (visibleCount === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'py-12 text-center text-xs text-slate-400 dark:text-slate-500';
+        empty.textContent = '해당 조건의 문항이 없습니다.';
+        container.appendChild(empty);
+      }
+
+      updateOmrProgress();
+    }
+
+    function selectAnswer(q, choice) {
+      if (state.isGraded) {
+        showToast('채점이 완료된 상태입니다. 다시 풀려면 성적표에서 재시도를 선택하세요.', 'info');
+        return;
+      }
+      if (state.userAnswers[q] === choice) {
+        delete state.userAnswers[q]; // Deselect
+      } else {
+        state.userAnswers[q] = choice;
+      }
+      renderOmrList();
+    }
+
+    function toggleFlag(q) {
+      if (state.flagged.has(q)) state.flagged.delete(q);
+      else state.flagged.add(q);
+      renderOmrList();
+    }
+
+    function updateOmrProgress() {
+      const answeredCount = Object.keys(state.userAnswers).length;
+      const remain = Math.max(0, state.totalQuestions - answeredCount);
+      const pct = state.totalQuestions > 0 ? Math.round((answeredCount / state.totalQuestions) * 100) : 0;
+
+      document.getElementById('omrProgressBadge').textContent = `풀이 ${answeredCount} / ${state.totalQuestions}`;
+      document.getElementById('omrRemainText').textContent = `남음 ${remain}`;
+      document.getElementById('omrProgressBar').style.width = `${pct}%`;
+      document.getElementById('mobileOmrProgress').textContent = `${answeredCount}/${state.totalQuestions}`;
+    }
+
+    // ==================== GRADING & SCORE REPORT ====================
+    function handleGradeClick() {
+      if (state.isGraded) {
+        openScoreModal();
+        return;
+      }
+
+      if (Object.keys(state.answerKey).length === 0) {
+        showToast('먼저 정답을 등록해 주세요.', 'error');
+        openFallbackModal();
+        return;
+      }
+
+      const answeredCount = Object.keys(state.userAnswers).length;
+      const unanswered = state.totalQuestions - answeredCount;
+
+      if (unanswered > 0) {
+        openConfirmModal(
+          '미풀이 문항이 있습니다',
+          `아직 풀지 않은 문항이 ${unanswered}개 있습니다. 그대로 채점할까요?`,
+          () => executeGrading()
+        );
+      } else {
+        executeGrading();
+      }
+    }
+
+    function executeGrading() {
+      state.isGraded = true;
+      pauseTimer();
+      updatePostGradeUI();
+      renderOmrList();
+      populateScoreReport();
+      openScoreModal();
+    }
+
+    function updatePostGradeUI() {
+      const submitBtn = document.getElementById('submitExamBtn');
+      const filterWrong = document.getElementById('filterWrong');
+      const banner = document.getElementById('omrScoreBanner');
+      const toggleAnsBtn = document.getElementById('toggleAnswerPagesBtn');
+
+      if (state.isGraded) {
+        submitBtn.innerHTML = '<span>📊 성적표</span>';
+        filterWrong.classList.remove('hidden');
+        banner.classList.remove('hidden');
+        if (state.hiddenAnswerPages.size > 0) {
+          toggleAnsBtn.classList.remove('hidden');
+          toggleAnsBtn.textContent = state.showAnswerPages ? '🔒 답지 숨기기' : '🔓 답지 페이지 보기';
+        }
+      } else {
+        submitBtn.innerHTML = '<span>채점하기</span>';
+        filterWrong.classList.add('hidden');
+        banner.classList.add('hidden');
+        toggleAnsBtn.classList.add('hidden');
+      }
+    }
+
+    function populateScoreReport() {
+      let totalCorrect = 0;
+      let gradableCount = 0;
+      let hasFailSubject = false;
+
+      const subjectsHtml = [];
+
+      state.subjects.forEach((subj) => {
+        let sCorrect = 0;
+        let sTotal = 0;
+        for (let q = subj.start; q <= Math.min(subj.end, state.totalQuestions); q++) {
+          if (state.answerKey[q] !== undefined) {
+            sTotal++;
+            gradableCount++;
+            if (state.userAnswers[q] === state.answerKey[q]) {
+              sCorrect++;
+              totalCorrect++;
+            }
+          }
+        }
+        const sScore = sTotal > 0 ? Math.round((sCorrect / sTotal) * 100) : 0;
+        const isFail = state.certPassRule && sScore < 40;
+        if (isFail) hasFailSubject = true;
+
+        subjectsHtml.push(`
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+            <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+              <span class="text-slate-700 dark:text-slate-200">${subj.name} (${subj.start}~${subj.end}번)</span>
+              <div class="flex items-center gap-2">
+                ${isFail ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-[10px]">과락</span>' : ''}
+                <span class="${isFail ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}">${sScore}점 <span class="font-normal text-slate-400">(${sCorrect}/${sTotal})</span></span>
+              </div>
+            </div>
+            <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+              <div class="h-full rounded-full ${isFail ? 'bg-rose-500' : 'bg-indigo-600'}" style="width: ${sScore}%"></div>
+            </div>
+          </div>
+        `);
+      });
+
+      const totalScore = gradableCount > 0 ? Math.round((totalCorrect / gradableCount) * 100) : 0;
+      const isPassed = state.certPassRule ? (totalScore >= 60 && !hasFailSubject) : (totalScore >= 60);
+
+      // Update Report Modal
+      const passBadge = document.getElementById('reportPassBadge');
+      const bannerBadge = document.getElementById('bannerPassBadge');
+      if (isPassed) {
+        passBadge.textContent = '🎉 합격';
+        passBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+        bannerBadge.textContent = '합격';
+        bannerBadge.className = 'px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-600 text-white';
+      } else {
+        passBadge.textContent = hasFailSubject ? '불합격 (과락 발생)' : '불합격';
+        passBadge.className = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300';
+        bannerBadge.textContent = '불합격';
+        bannerBadge.className = 'px-2 py-0.5 rounded-md text-xs font-bold bg-rose-600 text-white';
+      }
+
+      document.getElementById('reportTotalScore').textContent = totalScore;
+      document.getElementById('reportCorrectCount').textContent = `${totalCorrect} / ${gradableCount}`;
+      document.getElementById('reportElapsedTime').textContent = formatTime(state.elapsedSeconds);
+      document.getElementById('reportSubjectsList').innerHTML = subjectsHtml.join('');
+
+      document.getElementById('bannerScoreText').textContent = `${totalScore}점`;
+      document.getElementById('bannerCorrectText').textContent = `(${totalCorrect}/${gradableCount})`;
+
+      const openAnsBtn = document.getElementById('reportOpenAnswerBtn');
+      if (state.hiddenAnswerPages.size === 0) {
+        openAnsBtn.classList.add('hidden');
+      } else {
+        openAnsBtn.classList.remove('hidden');
+      }
+    }
+
+    function openScoreModal() {
+      document.getElementById('scoreModal').classList.remove('hidden');
+    }
+
+    function viewWrongOnlyFromReport() {
+      closeModal('scoreModal');
+      setOmrFilter('wrong');
+      if (window.innerWidth < 1024) switchMobileTab('omr');
+    }
+
+    function retryWrongQuestions() {
+      let cleared = 0;
+      for (let q = 1; q <= state.totalQuestions; q++) {
+        if (state.answerKey[q] !== undefined && state.userAnswers[q] !== state.answerKey[q]) {
+          delete state.userAnswers[q];
+          cleared++;
+        }
+      }
+      if (cleared === 0) {
+        showToast('틀린 문제가 없습니다! 완벽해요 🎉', 'success');
+        return;
+      }
+      state.isGraded = false;
+      state.showAnswerPages = false;
+      closeModal('scoreModal');
+      updateAnswerStatusBadge();
+      updatePostGradeUI();
+      setOmrFilter('unanswered');
+      renderVisiblePdfPages();
+      startTimer();
+      showToast(`틀린 ${cleared}문항을 초기화했습니다. 다시 풀어보세요!`, 'info');
+    }
+
+    function resetAllAnswers() {
+      state.userAnswers = {};
+      state.flagged = new Set();
+      state.isGraded = false;
+      state.showAnswerPages = false;
+      closeModal('scoreModal');
+      updateAnswerStatusBadge();
+      updatePostGradeUI();
+      setOmrFilter('all');
+      renderVisiblePdfPages();
+      resetTimer(true);
+      showToast('처음부터 다시 풀기를 시작합니다.', 'info');
+    }
+
+    async function unlockAndJumpToAnswerPage() {
+      closeModal('scoreModal');
+      state.showAnswerPages = true;
+      updateAnswerStatusBadge();
+      updatePostGradeUI();
+      await renderVisiblePdfPages();
+      if (window.innerWidth < 1024) switchMobileTab('pdf');
+      const visiblePages = getVisiblePageNumbers();
+      jumpToPage(visiblePages.length);
+    }
+
+    // ==================== TIMER ====================
+    function formatTime(sec) {
+      const m = Math.floor(Math.abs(sec) / 60);
+      const s = Math.abs(sec) % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function updateTimerDisplay() {
+      const display = document.getElementById('timerDisplay');
+      const val = state.timerMode === 'countdown' ? state.timerSeconds : state.elapsedSeconds;
+      display.textContent = formatTime(val);
+      if (state.timerMode === 'countdown' && state.timerSeconds <= 300) {
+        display.classList.add('text-rose-600', 'dark:text-rose-400');
+      } else {
+        display.classList.remove('text-rose-600', 'dark:text-rose-400');
+      }
+    }
+
+    function startTimer() {
+      if (state.timerRunning) return;
+      state.timerRunning = true;
+      document.getElementById('timerIconPause').classList.remove('hidden');
+      document.getElementById('timerIconPlay').classList.add('hidden');
+      state.timerInterval = setInterval(() => {
+        state.elapsedSeconds++;
+        if (state.timerMode === 'countdown') {
+          if (state.timerSeconds > 0) {
+            state.timerSeconds--;
+            if (state.timerSeconds === 0) {
+              showToast('⏰ 시험 제한 시간이 종료되었습니다!', 'info');
+              pauseTimer();
+            }
+          }
+        }
+        updateTimerDisplay();
+      }, 1000);
+    }
+
+    function pauseTimer() {
+      state.timerRunning = false;
+      clearInterval(state.timerInterval);
+      document.getElementById('timerIconPause').classList.add('hidden');
+      document.getElementById('timerIconPlay').classList.remove('hidden');
+    }
+
+    function toggleTimer() {
+      if (state.timerRunning) pauseTimer();
+      else startTimer();
+    }
+
+    function resetTimer(autoStart = false) {
+      pauseTimer();
+      state.timerSeconds = state.timeLimitSeconds;
+      state.elapsedSeconds = 0;
+      updateTimerDisplay();
+      if (autoStart) startTimer();
+    }
+
+    function toggleTimerMode() {
+      state.timerMode = state.timerMode === 'countdown' ? 'stopwatch' : 'countdown';
+      document.getElementById('timerModeBtn').textContent = state.timerMode === 'countdown' ? '남은시간' : '경과시간';
+      updateTimerDisplay();
+    }
+
+    // ==================== SETTINGS MODAL ====================
+    function openSettingsModal() {
+      document.getElementById('settingTotalQuestions').value = state.totalQuestions;
+      document.getElementById('settingChoiceCount').value = state.choiceCount;
+      document.getElementById('settingTimeMinutes').value = Math.round(state.timeLimitSeconds / 60);
+      document.getElementById('settingCertPassRule').checked = state.certPassRule;
+
+      const presetEl = document.getElementById('settingSubjectPreset');
+      if (state.totalQuestions === 60 && state.subjects.length === 3) presetEl.value = 'com1';
+      else if (state.totalQuestions === 40 && state.subjects.length === 2) presetEl.value = 'com2';
+      else if (state.subjects.length === 1) presetEl.value = 'single';
+      else presetEl.value = 'custom';
+
+      onSubjectPresetChange();
+      document.getElementById('settingsModal').classList.remove('hidden');
+    }
+
+    function onSubjectPresetChange() {
+      const val = document.getElementById('settingSubjectPreset').value;
+      const customWrap = document.getElementById('customSubjectsWrap');
+      if (val === 'custom') {
+        customWrap.classList.remove('hidden');
+      } else {
+        customWrap.classList.add('hidden');
+        if (val === 'com1') {
+          document.getElementById('settingTotalQuestions').value = 60;
+          document.getElementById('settingTimeMinutes').value = 60;
+        } else if (val === 'com2') {
+          document.getElementById('settingTotalQuestions').value = 40;
+          document.getElementById('settingTimeMinutes').value = 40;
+        }
+      }
+    }
+
+    function saveSettings() {
+      const totalQ = Math.max(1, Math.min(200, parseInt(document.getElementById('settingTotalQuestions').value, 10) || 60));
+      const choiceC = parseInt(document.getElementById('settingChoiceCount').value, 10) || 4;
+      const timeMin = Math.max(1, Math.min(300, parseInt(document.getElementById('settingTimeMinutes').value, 10) || 60));
+      const preset = document.getElementById('settingSubjectPreset').value;
+
+      state.totalQuestions = totalQ;
+      state.choiceCount = choiceC;
+      state.timeLimitSeconds = timeMin * 60;
+      state.certPassRule = document.getElementById('settingCertPassRule').checked;
+
+      if (preset === 'com1') {
+        state.subjects = [
+          { name: '1과목', start: 1, end: 20 },
+          { name: '2과목', start: 21, end: 40 },
+          { name: '3과목', start: 41, end: 60 },
+        ];
+      } else if (preset === 'com2') {
+        state.subjects = [
+          { name: '1과목', start: 1, end: 20 },
+          { name: '2과목', start: 21, end: 40 },
+        ];
+      } else if (preset === 'single') {
+        state.subjects = [{ name: '전체 문항', start: 1, end: totalQ }];
+      } else {
+        const raw = document.getElementById('settingCustomSubjects').value;
+        const counts = raw.split(/[,\s]+/).map(Number).filter(n => n > 0);
+        if (counts.length > 0) {
+          let cursor = 1;
+          state.subjects = counts.map((cnt, i) => {
+            const s = { name: `${i + 1}과목`, start: cursor, end: cursor + cnt - 1 };
+            cursor += cnt;
+            return s;
+          });
+          state.totalQuestions = cursor - 1;
+        }
+      }
+
+      renderSubjectTabs();
+      renderOmrList();
+      closeModal('settingsModal');
+      showToast('설정이 적용되었습니다.', 'success');
+    }
+
+    // ==================== MOBILE TAB SWITCHER ====================
+    function switchMobileTab(tab) {
+      if (window.innerWidth >= 1024) return;
+      const pdfPanel = document.getElementById('pdfPanel');
+      const omrPanel = document.getElementById('omrPanel');
+      const tabPdf = document.getElementById('mobileTabPdf');
+      const tabOmr = document.getElementById('mobileTabOmr');
+
+      if (tab === 'pdf') {
+        pdfPanel.classList.remove('hidden');
+        omrPanel.classList.add('hidden');
+        tabPdf.className = 'flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400';
+        tabOmr.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent';
+      } else {
+        pdfPanel.classList.add('hidden');
+        omrPanel.classList.remove('hidden');
+        omrPanel.classList.add('flex');
+        tabOmr.className = 'flex-1 py-2.5 text-sm font-bold text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400';
+        tabPdf.className = 'flex-1 py-2.5 text-sm font-medium text-slate-500 dark:text-slate-400 border-b-2 border-transparent';
+      }
+    }
+
+    // ==================== UTILITIES & MODALS ====================
+    function triggerNewPdfUpload() {
+      document.getElementById('pdfFileInput').click();
+    }
+
+    function confirmReturnHome() {
+      if (!state.pdfDoc) return;
+      openConfirmModal(
+        '처음 화면으로 이동',
+        '현재 진행 중인 시험 화면을 닫고 처음 화면으로 돌아갈까요?',
+        () => {
+          pauseTimer();
+          state.pdfDoc = null;
+          document.getElementById('examWorkspace').classList.add('hidden');
+          document.getElementById('landingScreen').classList.remove('hidden');
+          document.getElementById('headerFileInfo').classList.add('hidden');
+          document.getElementById('headerTimerWrap').classList.add('hidden');
+          document.getElementById('headerExamActions').classList.add('hidden');
+        }
+      );
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      const okBtn = document.getElementById('confirmOkBtn');
+      okBtn.onclick = () => {
+        closeModal('confirmModal');
+        onConfirm();
+      };
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function showLoading(title, subtitle) {
+      document.getElementById('loadingTitle').textContent = title;
+      document.getElementById('loadingSubtitle').textContent = subtitle;
+      document.getElementById('loadingOverlay').classList.remove('hidden');
+    }
+
+    function hideLoading() {
+      document.getElementById('loadingOverlay').classList.add('hidden');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-slate-800 dark:bg-slate-700 text-white',
+      };
+      toast.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-lg transition-all duration-300 opacity-0 translate-y-2`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('opacity-0', 'translate-y-2');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+  </script>
+</body>
+</html>
