@@ -353,6 +353,15 @@
           <button onclick="setOmrFilter('wrong')" id="filterWrong" class="hidden flex-1 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition font-semibold">오답만</button>
         </div>
 
+        <!-- Wrong-only quick export strip (only while the 오답만 filter is active after grading) -->
+        <div id="wrongFilterActions" class="hidden items-center justify-between gap-2 mt-2.5 px-2.5 py-1.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/50">
+          <span id="wrongFilterCount" class="text-[11px] font-semibold text-rose-700 dark:text-rose-300 truncate">오답 0문항</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="wrongStripCopyBtn" onclick="copyWrongAnswersSummary()" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950 transition" title="틀린 문제 번호 · 내 답 · 정답 복사" aria-label="오답 복사">📋 복사</button>
+            <button id="wrongStripDownloadBtn" onclick="downloadWrongAnswersTxt()" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950 transition" title="오답 정리 .txt 저장" aria-label="오답 .txt 저장">💾 .txt</button>
+          </div>
+        </div>
+
         <!-- Subject Jump Tabs -->
         <div id="subjectTabsContainer" class="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5">
           <!-- Injected dynamically -->
@@ -540,12 +549,12 @@
 
   <!-- ==================== MODAL: SCORE REPORT ==================== -->
   <div id="scoreModal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div class="shrink-0 px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
         <h3 class="font-bold text-base text-slate-900 dark:text-white">📊 채점 결과 리포트</h3>
         <button onclick="closeModal('scoreModal')" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400">✕</button>
       </div>
-      <div class="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+      <div class="p-5 space-y-5 flex-1 min-h-0 overflow-y-auto">
         <!-- Top Score Hero -->
         <div class="text-center py-4 px-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
           <div id="reportPassBadge" class="inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
@@ -568,19 +577,30 @@
       </div>
 
       <!-- Action Buttons -->
-      <div class="p-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2">
-        <button onclick="viewWrongOnlyFromReport()" class="py-2.5 px-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition">
-          오답만 보기
-        </button>
-        <button onclick="retryWrongQuestions()" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">
-          틀린 문제만 다시 풀기
-        </button>
-        <button id="reportOpenAnswerBtn" onclick="unlockAndJumpToAnswerPage()" class="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
-          🔓 답지 페이지 열기
-        </button>
-        <button onclick="resetAllAnswers()" class="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
-          처음부터 다시 풀기
-        </button>
+      <div class="shrink-0 p-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 space-y-2">
+        <!-- Wrong-answer export (pure client-side, zero network requests) -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="copyWrongBtn" onclick="copyWrongAnswersSummary()" class="py-2 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition" title="틀린 문제 번호 · 내 답 · 정답을 텍스트로 복사">
+            📋 오답 복사
+          </button>
+          <button id="downloadWrongBtn" onclick="downloadWrongAnswersTxt()" class="py-2 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition" title="오답 정리를 .txt 파일로 저장">
+            💾 오답 .txt 저장
+          </button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="viewWrongOnlyFromReport()" class="py-2.5 px-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition">
+            오답만 보기
+          </button>
+          <button onclick="retryWrongQuestions()" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">
+            틀린 문제만 다시 풀기
+          </button>
+          <button id="reportOpenAnswerBtn" onclick="unlockAndJumpToAnswerPage()" class="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
+            🔓 답지 페이지 열기
+          </button>
+          <button onclick="resetAllAnswers()" class="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition">
+            처음부터 다시 풀기
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -1634,6 +1654,17 @@
         container.appendChild(empty);
       }
 
+      // Quick wrong-answer export strip: only while the 오답만 filter is active on a graded result.
+      const wrongActions = document.getElementById('wrongFilterActions');
+      if (wrongActions) {
+        const showActions = state.isGraded && state.omrFilter === 'wrong';
+        wrongActions.classList.toggle('hidden', !showActions);
+        wrongActions.classList.toggle('flex', showActions);
+        if (showActions) {
+          document.getElementById('wrongFilterCount').textContent = `오답 ${visibleCount}문항`;
+        }
+      }
+
       updateOmrProgress();
     }
 
@@ -1770,12 +1801,13 @@
       }
     }
 
-    function populateScoreReport() {
+    // Shared calculation so the report modal and the wrong-answer export always agree.
+    // Works on any answer map (current attempt, or the kept previousAttempt snapshot while retrying).
+    function calculateAttemptReport(answers) {
       let totalCorrect = 0;
       let gradableCount = 0;
       let hasFailSubject = false;
-
-      const subjectsHtml = [];
+      const subjectStats = [];
 
       state.subjects.forEach((subj) => {
         let sCorrect = 0;
@@ -1784,7 +1816,7 @@
           if (state.answerKey[q] !== undefined) {
             sTotal++;
             gradableCount++;
-            if (state.userAnswers[q] === state.answerKey[q]) {
+            if (answers[q] === state.answerKey[q]) {
               sCorrect++;
               totalCorrect++;
             }
@@ -1793,27 +1825,58 @@
         const sScore = sTotal > 0 ? Math.round((sCorrect / sTotal) * 100) : 0;
         const isFail = state.failScoreRule !== null && sScore < state.failScoreRule;
         if (isFail) hasFailSubject = true;
-
-        subjectsHtml.push(`
-          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
-            <div class="flex items-center justify-between text-xs font-bold mb-1.5">
-              <span class="text-slate-700 dark:text-slate-200">${subj.name} (${subj.start}~${subj.end}번)</span>
-              <div class="flex items-center gap-2">
-                ${isFail ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-[10px]">과락</span>' : ''}
-                <span class="${isFail ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}">${sScore}점 <span class="font-normal text-slate-400">(${sCorrect}/${sTotal})</span></span>
-              </div>
-            </div>
-            <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-              <div class="h-full rounded-full ${isFail ? 'bg-rose-500' : 'bg-indigo-600'}" style="width: ${sScore}%"></div>
-            </div>
-          </div>
-        `);
+        subjectStats.push({ name: subj.name, start: subj.start, end: subj.end, sCorrect, sTotal, sScore, isFail });
       });
 
       const totalScore = gradableCount > 0 ? Math.round((totalCorrect / gradableCount) * 100) : 0;
       const passRule = state.passScoreRule;
       const failRule = state.failScoreRule;
       const isPassed = passRule !== null && totalScore >= passRule && !hasFailSubject;
+
+      let tone;
+      let reportText;
+      let bannerText;
+      if (passRule === null && failRule === null) {
+        // Both judgments off: neutral completion badge only
+        tone = 'neutral'; reportText = '채점 완료'; bannerText = '채점 완료';
+      } else if (passRule === null) {
+        // Only fail rule active
+        if (hasFailSubject) { tone = 'fail'; reportText = '과락 발생'; bannerText = '과락 발생'; }
+        else { tone = 'neutral'; reportText = '과락 없음'; bannerText = '과락 없음'; }
+      } else if (isPassed) {
+        tone = 'pass'; reportText = '🎉 합격'; bannerText = '합격';
+      } else {
+        tone = 'fail'; reportText = hasFailSubject ? '불합격 (과락 발생)' : '불합격'; bannerText = '불합격';
+      }
+
+      return {
+        totalCorrect,
+        gradableCount,
+        totalScore,
+        hasFailSubject,
+        subjectStats,
+        verdict: { tone, reportText, bannerText },
+      };
+    }
+
+    function populateScoreReport() {
+      const report = calculateAttemptReport(state.userAnswers);
+      const { totalCorrect, gradableCount, totalScore, subjectStats, verdict } = report;
+
+      const subjectsHtml = subjectStats.map((s) => `
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+            <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+              <span class="text-slate-700 dark:text-slate-200">${s.name} (${s.start}~${s.end}번)</span>
+              <div class="flex items-center gap-2">
+                ${s.isFail ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 text-[10px]">과락</span>' : ''}
+                <span class="${s.isFail ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}">${s.sScore}점 <span class="font-normal text-slate-400">(${s.sCorrect}/${s.sTotal})</span></span>
+              </div>
+            </div>
+            <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+              <div class="h-full rounded-full ${s.isFail ? 'bg-rose-500' : 'bg-indigo-600'}" style="width: ${s.sScore}%"></div>
+            </div>
+          </div>
+        `);
 
       // Verdict badge styling (report modal + compact banner)
       const clsReportPass = 'inline-block px-3 py-1 rounded-full text-xs font-extrabold mb-2 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
@@ -1822,31 +1885,16 @@
       const clsBannerPass = 'px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-600 text-white';
       const clsBannerFail = 'px-2 py-0.5 rounded-md text-xs font-bold bg-rose-600 text-white';
       const clsBannerNeutral = 'px-2 py-0.5 rounded-md text-xs font-bold bg-slate-500 text-white';
-
-      let verdict;
-      if (passRule === null && failRule === null) {
-        // Both judgments off: neutral completion badge only
-        verdict = { reportText: '채점 완료', reportClass: clsReportNeutral, bannerText: '채점 완료', bannerClass: clsBannerNeutral };
-      } else if (passRule === null) {
-        // Only fail rule active
-        if (hasFailSubject) {
-          verdict = { reportText: '과락 발생', reportClass: clsReportFail, bannerText: '과락 발생', bannerClass: clsBannerFail };
-        } else {
-          verdict = { reportText: '과락 없음', reportClass: clsReportNeutral, bannerText: '과락 없음', bannerClass: clsBannerNeutral };
-        }
-      } else if (isPassed) {
-        verdict = { reportText: '🎉 합격', reportClass: clsReportPass, bannerText: '합격', bannerClass: clsBannerPass };
-      } else {
-        verdict = { reportText: hasFailSubject ? '불합격 (과락 발생)' : '불합격', reportClass: clsReportFail, bannerText: '불합격', bannerClass: clsBannerFail };
-      }
+      const reportClass = verdict.tone === 'pass' ? clsReportPass : (verdict.tone === 'fail' ? clsReportFail : clsReportNeutral);
+      const bannerClass = verdict.tone === 'pass' ? clsBannerPass : (verdict.tone === 'fail' ? clsBannerFail : clsBannerNeutral);
 
       // Update Report Modal
       const passBadge = document.getElementById('reportPassBadge');
       const bannerBadge = document.getElementById('bannerPassBadge');
       passBadge.textContent = verdict.reportText;
-      passBadge.className = verdict.reportClass;
+      passBadge.className = reportClass;
       bannerBadge.textContent = verdict.bannerText;
-      bannerBadge.className = verdict.bannerClass;
+      bannerBadge.className = bannerClass;
 
       document.getElementById('reportTotalScore').textContent = totalScore;
       document.getElementById('reportCorrectCount').textContent = `${totalCorrect} / ${gradableCount}`;
@@ -1862,6 +1910,147 @@
       } else {
         openAnsBtn.classList.remove('hidden');
       }
+    }
+
+    // ==================== WRONG-ANSWER EXPORT (COPY / .TXT, PURE CLIENT-SIDE) ====================
+    // The graded basis shown on screen: the current graded attempt, or — while retrying and
+    // before 재채점 — the kept original attempt (state.previousAttempt) that the UI labels as 원본.
+    function getWrongAnswersExportData() {
+      let answers = null;
+      let basis = '';
+      if (state.isGraded) {
+        answers = state.userAnswers;
+        basis = 'current';
+      } else if (state.retryMode && state.previousAttempt) {
+        answers = state.previousAttempt.userAnswers || {};
+        basis = 'previous';
+      }
+      if (!answers) return null;
+
+      const report = calculateAttemptReport(answers);
+      const wrongItems = [];
+      for (let q = 1; q <= state.totalQuestions; q++) {
+        if (state.answerKey[q] === undefined) continue;
+        if (answers[q] !== state.answerKey[q]) {
+          wrongItems.push({
+            q,
+            myAnswer: answers[q] !== undefined ? answers[q] : null,
+            correctAnswer: state.answerKey[q],
+          });
+        }
+      }
+      return { answers, basis, report, wrongItems, wrongCount: wrongItems.length };
+    }
+
+    function getExportExamName() {
+      const raw = (state.fileName || '').trim();
+      const withoutExt = raw.replace(/\.pdf$/i, '').trim();
+      return withoutExt || '시험지';
+    }
+
+    function buildWrongAnswersSummaryText() {
+      const data = getWrongAnswersExportData();
+      if (!data) return '';
+      const { report, wrongItems } = data;
+      const verdictText = report.verdict.reportText.replace(/^🎉\s*/, '');
+      const lines = [];
+      lines.push(`[PDF CBT 오답 정리] ${getExportExamName()}`);
+      lines.push(`점수: ${report.totalScore}점 (${report.totalCorrect}/${report.gradableCount}) · ${verdictText} · 오답/미풀이 ${wrongItems.length}문항`);
+      lines.push('');
+      if (wrongItems.length === 0) {
+        lines.push('틀린 문제가 없습니다! 만점 축하합니다.');
+      } else {
+        wrongItems.forEach(({ q, myAnswer, correctAnswer }) => {
+          lines.push(`${String(q).padStart(2, '0')}번 | 내 답: ${myAnswer === null ? '미선택' : myAnswer} | 정답: ${correctAnswer}`);
+        });
+      }
+      return lines.join('\n');
+    }
+
+    function sanitizeExportFileName(name) {
+      return String(name || '')
+        .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '')
+        .replace(/\s+/g, '_')
+        .replace(/^[._]+|[._]+$/g, '')
+        .slice(0, 80) || '시험지';
+    }
+
+    function getWrongExportFileName() {
+      return `오답정리_${sanitizeExportFileName(getExportExamName())}.txt`;
+    }
+
+    function copyTextFallback(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    async function copyWrongAnswersSummary() {
+      const data = getWrongAnswersExportData();
+      if (!data) {
+        showToast('채점 후 이용할 수 있어요.', 'info');
+        return;
+      }
+      if (data.wrongCount === 0) {
+        showToast('틀린 문제가 없습니다! 만점 축하합니다. 🎉', 'success');
+        return;
+      }
+      const text = buildWrongAnswersSummaryText();
+      let copied = false;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch (err) {
+        copied = false;
+      }
+      if (!copied) copied = copyTextFallback(text);
+      if (copied) {
+        showToast(`오답 ${data.wrongCount}문항을 복사했어요!`, 'success');
+      } else {
+        showToast('복사에 실패했어요. 브라우저의 클립보드 권한을 확인해 주세요.', 'error');
+      }
+    }
+
+    function downloadWrongAnswersTxt() {
+      const data = getWrongAnswersExportData();
+      if (!data) {
+        showToast('채점 후 이용할 수 있어요.', 'info');
+        return;
+      }
+      if (data.wrongCount === 0) {
+        showToast('틀린 문제가 없습니다! 만점 축하합니다. 🎉', 'success');
+        return;
+      }
+      const text = buildWrongAnswersSummaryText();
+      const fileName = getWrongExportFileName();
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`💾 ${fileName} 저장을 시작했어요!`, 'success');
     }
 
     function openScoreModal() {
